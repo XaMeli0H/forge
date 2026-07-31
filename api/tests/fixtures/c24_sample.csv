@@ -1,0 +1,6 @@
+Transaktionstyp;Buchungsdatum;Betrag;Zahlungsempfänger;IBAN;BIC;Verwendungszweck;Beschreibung;Kategorie;Unterkategorie
+Lastschrift;29.07.2026;-34,90;REWE Markt GmbH;DE89370400440532013000;COBADEFFXXX;Einkauf Danke;Wocheneinkauf REWE;Lebensmittel;Supermarkt
+Lastschrift;29.07.2026;-12,99;Netflix International;LU280010001;CITILULXXXX;Abo 7/2026;Streaming-Abo;Abonnements;Streaming
+Gutschrift;28.07.2026;3.200,00;ACME GmbH;DE02120300000000202051;BYLADEM1001;Gehalt Juli;Monatsgehalt Juli;Gehalt;
+Lastschrift;27.07.2026;-22,10;Lidl sagt Danke;DE44500105175407324931;INGDDEFFXXX;Einkauf;Wocheneinkauf Lidl;Lebensmittel;Discounter
+Überweisung;26.07.2026;-850,00;Vermieter Meier;DE12500105170648489890;DEUTDEFFXXX;Miete August;Kaltmiete Wohnung;Wohnen;Miete
