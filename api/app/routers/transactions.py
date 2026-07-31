@@ -20,19 +20,19 @@ async def list_tx(
     from_: date | None = Query(None, alias="from"),
     to: date | None = None,
     account_id: uuid.UUID | None = None,
-):
+) -> list[Transaction]:
     q = select(Transaction).order_by(Transaction.occurred_at.desc())
-    if from_:
+    if from_ is not None:
         q = q.where(Transaction.occurred_at >= datetime.combine(from_, time.min, timezone.utc))
-    if to:
+    if to is not None:
         q = q.where(Transaction.occurred_at <= datetime.combine(to, time.max, timezone.utc))
-    if account_id:
+    if account_id is not None:
         q = q.where(Transaction.account_id == account_id)
     return list(await s.scalars(q))
 
 
 @router.post("", response_model=TxOut, status_code=201)
-async def create_tx(body: TxIn, s: AsyncSession = Depends(get_session)):
+async def create_tx(body: TxIn, s: AsyncSession = Depends(get_session)) -> Transaction:
     acc = await s.get(Account, body.account_id)
     if not acc:
         raise HTTPException(404, "счёт не найден")
@@ -53,14 +53,21 @@ async def create_tx(body: TxIn, s: AsyncSession = Depends(get_session)):
 
 
 @router.patch("/{tx_id}", response_model=TxOut)
-async def patch_tx(tx_id: uuid.UUID, body: TxPatch, s: AsyncSession = Depends(get_session)):
+async def patch_tx(
+    tx_id: uuid.UUID, body: TxPatch, s: AsyncSession = Depends(get_session)
+) -> Transaction:
     tx = await s.get(Transaction, tx_id)
     if not tx:
         raise HTTPException(404, "операция не найдена")
     data = body.model_dump(exclude_unset=True)
     for k, v in data.items():
+        # Явный null очищаем только там, где колонка nullable: category_id — сброс
+        # категории. Для остальных полей null означает «не трогать», иначе NOT NULL
+        # колонка падает IntegrityError'ом с непереведённым текстом Postgres.
+        if v is None and k != "category_id":
+            continue
         setattr(tx, k, v)
-    if "amount_minor" in data:  # база — по сохранённому курсу, история неизменна
+    if data.get("amount_minor") is not None:  # база — по сохранённому курсу, история неизменна
         tx.amount_base_minor = int(
             (Decimal(tx.amount_minor) / tx.fx_rate).quantize(Decimal(1), ROUND_HALF_UP)
         )
