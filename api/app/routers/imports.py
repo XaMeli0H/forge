@@ -25,7 +25,13 @@ async def _prepare(account_id: uuid.UUID, file: UploadFile, s: AsyncSession):
     cats = list(await s.scalars(select(Category)))
     cat_by_c24 = {n.lower(): c for c in cats for n in c.c24_names}
     other = next((c for c in cats if c.name == "Прочее"), None)
-    fps = [fingerprint(str(acc.id), r.booked.isoformat(), r.amount_minor, r.merchant, r.purpose) for r in rows]
+    fps = [
+        fingerprint(
+            str(acc.id), r.booked.isoformat(), r.amount_minor, r.merchant, r.purpose,
+            occurred=r.occurred.isoformat() if r.occurred else "",
+        )
+        for r in rows
+    ]
     existing = set(
         await s.scalars(select(Transaction.external_id).where(
             Transaction.account_id == acc.id, Transaction.external_id.in_(fps)))
@@ -60,7 +66,9 @@ async def preview(account_id: uuid.UUID, file: UploadFile, s: AsyncSession = Dep
     out, unmapped = [], set()
     for row, fp in zip(rows, fps):
         cat = _category(row, cat_by_c24, other)
-        if row.c24_category and (not cat or cat is other):
+        # unmapped — категории, которых нет в c24_names вообще. Явный маппинг
+        # на «Прочее» (напр. Weitere Ausgaben) — осознанный выбор, не пробел.
+        if row.c24_category and row.c24_category.lower() not in cat_by_c24:
             unmapped.add(row.c24_category)
         out.append({
             "booked": row.booked.isoformat(), "amount_minor": row.amount_minor,
