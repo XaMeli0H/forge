@@ -1,0 +1,28 @@
+import type { CategoryT, Tx } from "../api/client";
+import { formatMinor } from "../lib/money";
+
+export default function TransactionRow({ tx, cats, onClick }: {
+  tx: Tx; cats: Map<string, CategoryT>; onClick: () => void;
+}) {
+  const cat = tx.category_id ? cats.get(tx.category_id) : undefined;
+  return (
+    <button onClick={onClick}
+      className="flex w-full items-center gap-3 border-t border-line/60 px-4 py-2.5 text-left hover:bg-srf2/60">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-srf2 text-sm">
+        {cat?.icon ?? "▫️"}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{tx.merchant || cat?.name || "Без названия"}</span>
+        <span className="block text-xs text-dim">{cat?.name ?? "Без категории"}</span>
+      </span>
+      <span className="text-right">
+        <span className={`block text-sm font-semibold ${tx.amount_minor < 0 ? "text-neg" : "text-accent"}`}>
+          {formatMinor(tx.amount_minor, tx.currency)}
+        </span>
+        {tx.currency !== "EUR" && (
+          <span className="block text-[11px] text-dim">≈ {formatMinor(tx.amount_base_minor, "EUR")}</span>
+        )}
+      </span>
+    </button>
+  );
+}
