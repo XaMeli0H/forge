@@ -1,0 +1,65 @@
+import { useQuery } from "@tanstack/react-query";
+import { NavLink } from "react-router-dom";
+import { api, type Summary } from "../api/client";
+import { formatMinor } from "../lib/money";
+
+const nav = [
+  { to: "/", label: "Пульт", icon: "▦" },
+  { to: "/transactions", label: "Операции", icon: "⇄" },
+  { to: "/accounts", label: "Счета", icon: "▤" },
+  { to: "/import", label: "Импорт C24", icon: "⤓" },
+];
+const soon = [
+  { label: "Обзор" }, { label: "Инвестиции" }, { label: "Задачи" }, { label: "Заметки" },
+];
+
+export default function Sidebar() {
+  const { data } = useQuery({ queryKey: ["summary"], queryFn: () => api.get<Summary>("/summary") });
+  const spent = data?.month.spent_base_minor ?? 0;
+  const prev = data?.month.prev_spent_base_minor ?? 0;
+  const pct = prev ? Math.min(100, Math.round((spent / prev) * 100)) : 0;
+
+  return (
+    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-line bg-srf px-3 pt-4 pb-3">
+      <div className="flex items-center gap-2 px-1 pb-3">
+        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent-dim text-accent text-xs">◆</span>
+        <b className="text-sm">Forge</b>
+      </div>
+
+      <div className="mb-3 rounded-xl border border-line bg-gradient-to-br from-[#1d2c25] to-[#151a1e] p-3">
+        <div className="text-[10px] uppercase tracking-widest text-dim">Всего · {data?.accounts.length ?? 0} счёта</div>
+        <div className="mt-1 text-xl font-semibold">{data ? formatMinor(data.balance_base_minor, "EUR").replace("+", "") : "…"}</div>
+        <div className="mt-1 flex justify-between text-[11px] text-dim">
+          <span>этот месяц</span>
+          <span className="text-neg">{data ? formatMinor(spent, "EUR") : "…"}</span>
+        </div>
+        <div className="mt-2 h-1 overflow-hidden rounded bg-[#233029]">
+          <div className="h-full bg-accent/70" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="mt-1 text-[10px] text-dim">{pct}% от расходов прошлого месяца</div>
+      </div>
+
+      <nav className="flex flex-col gap-0.5">
+        {nav.map(n => (
+          <NavLink key={n.to} to={n.to} end={n.to === "/"}
+            className={({ isActive }) =>
+              `flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm ${isActive ? "bg-srf2 text-ink" : "text-dim hover:text-ink"}`}>
+            <span className="w-4 text-center text-accent/80">{n.icon}</span>{n.label}
+          </NavLink>
+        ))}
+      </nav>
+
+      <div className="mt-4 px-1 text-[10px] uppercase tracking-widest text-dim/60">Скоро</div>
+      <div className="mt-1 flex flex-col gap-1.5">
+        {soon.map(s => (
+          <div key={s.label} className="rounded-lg border border-line bg-srf2/60 px-2.5 py-1.5 text-sm text-dim/50">{s.label}</div>
+        ))}
+      </div>
+
+      <div className="mt-auto flex items-center gap-2 border-t border-line pt-3 px-1">
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-dim text-xs text-accent">Р</span>
+        <span className="text-sm">Руслан</span>
+      </div>
+    </aside>
+  );
+}

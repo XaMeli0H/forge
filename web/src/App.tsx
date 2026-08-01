@@ -1,10 +1,19 @@
-function App() {
+import { Route, Routes } from "react-router-dom";
+import Layout from "./components/Layout";
+import Pult from "./pages/Pult";
+import Transactions from "./pages/Transactions";
+import Accounts from "./pages/Accounts";
+import ImportC24 from "./pages/ImportC24";
+
+export default function App() {
   return (
-    <div className="p-6">
-      <h1 className="text-ink text-2xl font-semibold">Finance</h1>
-      <p className="text-dim">web-скелет готов — UI появится в задачах 12–14.</p>
-    </div>
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/" element={<Pult />} />
+        <Route path="/transactions" element={<Transactions />} />
+        <Route path="/accounts" element={<Accounts />} />
+        <Route path="/import" element={<ImportC24 />} />
+      </Route>
+    </Routes>
   );
 }
-
-export default App;
