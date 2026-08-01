@@ -1,6 +1,6 @@
 import uuid
-from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from datetime import date, datetime
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AccountOut(BaseModel):
@@ -10,6 +10,8 @@ class AccountOut(BaseModel):
     currency: str
     kind: str
     is_active: bool
+    parent_account_id: uuid.UUID | None
+    target_minor: int | None
 
 
 class CategoryOut(BaseModel):
@@ -50,3 +52,65 @@ class TxOut(BaseModel):
     category_id: uuid.UUID | None
     source: str
     status: str
+    kind: str
+    debt_id: uuid.UUID | None
+
+
+class DebtIn(BaseModel):
+    direction: str
+    counterparty: str
+    amount_minor: int = Field(gt=0)
+    currency: str
+    issued_at: date
+    due_date: date | None = None
+    note: str = ""
+
+
+class DebtPatch(BaseModel):
+    counterparty: str | None = None
+    due_date: date | None = None
+    note: str | None = None
+    status: str | None = None
+
+
+class DebtOut(BaseModel):
+    id: uuid.UUID
+    direction: str
+    counterparty: str
+    amount_minor: int
+    currency: str
+    issued_at: date
+    due_date: date | None
+    status: str
+    note: str
+    repaid_minor: int
+
+
+class PocketIn(BaseModel):
+    name: str
+    parent_account_id: uuid.UUID
+    target_minor: int | None = None
+
+
+class PocketPatch(BaseModel):
+    name: str | None = None
+    target_minor: int | None = None
+
+
+class PocketOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    balance_minor: int
+    target_minor: int | None
+
+
+class AdjustIn(BaseModel):
+    actual_balance_minor: int
+
+
+class LinkDebtIn(BaseModel):
+    debt_id: uuid.UUID
+
+
+class AttributeIn(BaseModel):
+    pocket_id: uuid.UUID

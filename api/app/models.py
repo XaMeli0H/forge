@@ -1,9 +1,9 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint,
+    BigInteger, Date, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -22,6 +22,10 @@ class Account(Base):
     currency: Mapped[str] = mapped_column(String(3))
     kind: Mapped[str] = mapped_column(Text, default="bank")
     is_active: Mapped[bool] = mapped_column(default=True)
+    parent_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounts.id"), nullable=True
+    )
+    target_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class Category(Base):
@@ -31,6 +35,19 @@ class Category(Base):
     icon: Mapped[str] = mapped_column(Text, default="")
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
     c24_names: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+
+
+class Debt(Base):
+    __tablename__ = "debts"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    direction: Mapped[str] = mapped_column(Text)          # lent | borrowed
+    counterparty: Mapped[str] = mapped_column(Text)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(3))
+    issued_at: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(Text, default="open")
+    note: Mapped[str] = mapped_column(Text, default="")
 
 
 class Transaction(Base):
@@ -54,3 +71,5 @@ class Transaction(Base):
     matched_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("transactions.id"), nullable=True
     )
+    kind: Mapped[str] = mapped_column(Text, default="regular", server_default="regular")
+    debt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("debts.id"), nullable=True)
