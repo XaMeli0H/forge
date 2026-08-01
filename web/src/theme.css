@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0e1013;
+  --color-srf: #14171b;
+  --color-srf2: #1a1e23;
+  --color-line: #232930;
+  --color-ink: #dde2e7;
+  --color-dim: #848c95;
+  --color-accent: #8fc5a8;
+  --color-accent-dim: #22322b;
+  --color-neg: #e09088;
+}
+
+body { @apply bg-bg text-ink; font-variant-numeric: tabular-nums; }
