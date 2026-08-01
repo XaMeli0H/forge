@@ -16,7 +16,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://finance:finance@db:5432/finance
     ports: ["8000:8000"]
-    volumes: ["./api:/srv/api"]
+    volumes: ["./api:/srv/api", "/srv/api/.venv"]
     depends_on:
       db: {condition: service_healthy}
   web:

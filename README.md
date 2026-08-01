@@ -15,6 +15,8 @@ Postgres — на `:5433` (хост) / `5432` (внутри compose-сети).
 см. `.env.example`) — их можно гонять с хоста, пока `db` поднята в docker compose.
 Сид идемпотентен: счета создаются один раз по имени, маппинг категорий (`c24_names`)
 обновляется при повторном запуске, но имя/иконка уже существующих категорий не трогаются.
+Вариант без хостового Python — выполнить их прямо в контейнере:
+`docker compose exec api uv run alembic upgrade head && docker compose exec api uv run python -m app.seed`.
 
 ## Тесты
 
