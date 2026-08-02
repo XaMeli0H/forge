@@ -48,6 +48,7 @@ class Debt(Base):
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(Text, default="open")
     note: Mapped[str] = mapped_column(Text, default="")
+    account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"), nullable=True)
 
 
 class Transaction(Base):
@@ -73,3 +74,4 @@ class Transaction(Base):
     )
     kind: Mapped[str] = mapped_column(Text, default="regular", server_default="regular")
     debt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("debts.id"), nullable=True)
+    is_debt_issue: Mapped[bool] = mapped_column(default=False, server_default="false")

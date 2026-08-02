@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import debts_service as svc
 from app.db import get_session
-from app.models import Debt, Transaction
+from app.models import Account, Debt, Transaction
 from app.schemas import DebtIn, DebtOut, DebtPatch, TxOut
 
 router = APIRouter(prefix="/debts", tags=["debts"])
@@ -27,12 +27,20 @@ def _translit(word: str) -> str:
     return "".join(_TRANSLIT.get(ch, ch) for ch in word)
 
 
-def _out(d: Debt, repaid: int) -> dict:
+async def _account_name(s: AsyncSession, account_id: uuid.UUID | None) -> str | None:
+    if account_id is None:
+        return None
+    return await s.scalar(select(Account.name).where(Account.id == account_id))
+
+
+def _out(d: Debt, repaid: int, account_name: str | None) -> dict:
     return {"id": str(d.id), "direction": d.direction, "counterparty": d.counterparty,
             "amount_minor": d.amount_minor, "currency": d.currency,
             "issued_at": d.issued_at.isoformat(),
             "due_date": d.due_date.isoformat() if d.due_date else None,
-            "status": d.status, "note": d.note, "repaid_minor": repaid}
+            "status": d.status, "note": d.note, "repaid_minor": repaid,
+            "account_id": str(d.account_id) if d.account_id else None,
+            "account_name": account_name}
 
 
 @router.get("", response_model=list[DebtOut])
@@ -42,7 +50,7 @@ async def list_debts(status: str | None = None, s: AsyncSession = Depends(get_se
         q = q.where(Debt.status == status)
     debts = list(await s.scalars(q))
     debts.sort(key=lambda d: (d.status != "open", d.due_date is None, d.due_date or date.max))
-    return [_out(d, await svc.repaid(s, d)) for d in debts]
+    return [_out(d, await svc.repaid(s, d), await _account_name(s, d.account_id)) for d in debts]
 
 
 @router.post("", response_model=DebtOut, status_code=201)
@@ -54,7 +62,7 @@ async def create_debt(body: DebtIn, s: AsyncSession = Depends(get_session)):
     d = Debt(**body.model_dump())
     s.add(d)
     await s.commit()
-    return _out(d, 0)
+    return _out(d, 0, await _account_name(s, d.account_id))
 
 
 @router.patch("/{debt_id}", response_model=DebtOut)
@@ -65,7 +73,7 @@ async def patch_debt(debt_id: uuid.UUID, body: DebtPatch, s: AsyncSession = Depe
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(d, k, v)
     await s.commit()
-    return _out(d, await svc.repaid(s, d))
+    return _out(d, await svc.repaid(s, d), await _account_name(s, d.account_id))
 
 
 @router.post("/{debt_id}/close", response_model=DebtOut)
@@ -75,7 +83,7 @@ async def close_debt(debt_id: uuid.UUID, s: AsyncSession = Depends(get_session))
         raise HTTPException(404, "долг не найден")
     d.status = "closed"
     await s.commit()
-    return _out(d, await svc.repaid(s, d))
+    return _out(d, await svc.repaid(s, d), await _account_name(s, d.account_id))
 
 
 @router.post("/{debt_id}/reopen", response_model=DebtOut)
@@ -85,7 +93,7 @@ async def reopen_debt(debt_id: uuid.UUID, s: AsyncSession = Depends(get_session)
         raise HTTPException(404, "долг не найден")
     d.status = "open"
     await s.commit()
-    return _out(d, await svc.repaid(s, d))
+    return _out(d, await svc.repaid(s, d), await _account_name(s, d.account_id))
 
 
 @router.get("/suggestions")

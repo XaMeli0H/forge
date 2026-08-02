@@ -64,6 +64,7 @@ class DebtIn(BaseModel):
     issued_at: date
     due_date: date | None = None
     note: str = ""
+    account_id: uuid.UUID | None = None
 
 
 class DebtPatch(BaseModel):
@@ -84,6 +85,8 @@ class DebtOut(BaseModel):
     status: str
     note: str
     repaid_minor: int
+    account_id: str | None
+    account_name: str | None
 
 
 class PocketIn(BaseModel):
