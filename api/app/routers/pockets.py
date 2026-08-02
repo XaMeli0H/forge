@@ -20,12 +20,13 @@ async def list_pockets(s: AsyncSession = Depends(get_session)):
 
 @router.post("", response_model=PocketOut, status_code=201)
 async def create_pocket(body: PocketIn, s: AsyncSession = Depends(get_session)):
-    if not body.name.strip() or body.name == svc.UNATTRIBUTED:
+    name = body.name.strip()
+    if not name or name == svc.UNATTRIBUTED:
         raise HTTPException(400, "недопустимое имя копилки")
     parent = await s.get(Account, body.parent_account_id)
     if not parent or parent.kind != "bank":
         raise HTTPException(400, "родителем копилки может быть только банковский счёт")
-    p = Account(name=body.name.strip(), currency=parent.currency, kind="pocket",
+    p = Account(name=name, currency=parent.currency, kind="pocket",
                 parent_account_id=parent.id, target_minor=body.target_minor)
     s.add(p)
     await s.commit()
@@ -38,8 +39,10 @@ async def patch_pocket(pocket_id: uuid.UUID, body: PocketPatch, s: AsyncSession 
     if not p or p.kind != "pocket":
         raise HTTPException(404, "копилка не найдена")
     data = body.model_dump(exclude_unset=True)
-    if data.get("name") == svc.UNATTRIBUTED:
-        raise HTTPException(400, "недопустимое имя копилки")
+    if "name" in data and data["name"] is not None:
+        data["name"] = data["name"].strip()
+        if data["name"] == svc.UNATTRIBUTED:
+            raise HTTPException(400, "недопустимое имя копилки")
     for k, v in data.items():
         setattr(p, k, v)
     await s.commit()

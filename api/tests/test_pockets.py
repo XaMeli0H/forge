@@ -28,6 +28,16 @@ async def test_create_validation(client, session) -> None:
     assert (await client.post("/pockets", json={"name": "x", "parent_account_id": p["id"]})).status_code == 400  # родитель — копилка
 
 
+async def test_unattributed_name_stripped(client, session) -> None:
+    c24 = await _c24(session)
+    # имя, совпадающее с __unattributed__ после strip, guard не обходит
+    r = await client.post("/pockets", json={"name": " __unattributed__", "parent_account_id": c24})
+    assert r.status_code == 400
+    pid = (await client.post("/pockets", json={"name": "Sparen", "parent_account_id": c24})).json()["id"]
+    r = await client.patch(f"/pockets/{pid}", json={"name": "  __unattributed__ "})
+    assert r.status_code == 400
+
+
 async def test_adjust_creates_one_sided_transfer(client, session) -> None:
     c24 = await _c24(session)
     pid = (await client.post("/pockets", json={"name": "Sparen", "parent_account_id": c24})).json()["id"]
