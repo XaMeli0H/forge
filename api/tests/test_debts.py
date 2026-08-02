@@ -122,6 +122,47 @@ async def test_relink_reopens_previous_debt(client, session) -> None:
     assert debts[d2["id"]]["status"] == "closed"
 
 
+async def test_unlink_one_of_two_repayments_reopens_debt(client, session) -> None:
+    """Долг закрыт двумя погашениями (8000+8000=16000 >= 10000). Отвязка
+    одной из них оставляет repaid=8000 < 10000 — долг должен открыться."""
+    acc = await _acc(session)
+    d = await _debt(client, amount_minor=10000)
+    t1 = (await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 8000, "occurred_at": "2026-08-02T12:00:00Z"})).json()
+    await client.post(f"/transactions/{t1['id']}/link-debt", json={"debt_id": d["id"]})
+    t2 = (await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 8000, "occurred_at": "2026-08-03T12:00:00Z"})).json()
+    await client.post(f"/transactions/{t2['id']}/link-debt", json={"debt_id": d["id"]})
+    assert (await client.get("/debts")).json()[0]["status"] == "closed"
+
+    r = await client.post(f"/transactions/{t2['id']}/unlink-debt")
+    assert r.status_code == 200
+    got = (await client.get("/debts")).json()[0]
+    assert got["status"] == "open"
+    assert got["repaid_minor"] == 8000
+
+
+async def test_unlink_one_of_three_repayments_stays_closed(client, session) -> None:
+    """Долг покрыт с запасом тремя погашениями (6000*3=18000 >= 10000).
+    Отвязка одной оставляет repaid=12000 >= 10000 — долг должен остаться
+    закрытым (безусловный 'open' — баг, который эта проверка ловит)."""
+    acc = await _acc(session)
+    d = await _debt(client, amount_minor=10000)
+    ids = []
+    for i, occurred in enumerate(["2026-08-02T12:00:00Z", "2026-08-03T12:00:00Z", "2026-08-04T12:00:00Z"]):
+        t = (await client.post("/transactions", json={
+            "account_id": acc, "amount_minor": 6000, "occurred_at": occurred})).json()
+        await client.post(f"/transactions/{t['id']}/link-debt", json={"debt_id": d["id"]})
+        ids.append(t["id"])
+    assert (await client.get("/debts")).json()[0]["status"] == "closed"
+
+    r = await client.post(f"/transactions/{ids[0]}/unlink-debt")
+    assert r.status_code == 200
+    got = (await client.get("/debts")).json()[0]
+    assert got["status"] == "closed"
+    assert got["repaid_minor"] == 12000
+
+
 async def test_overdue_and_sorting(client, session) -> None:
     await _debt(client, counterparty="A", due_date=str(date.today() - timedelta(days=1)))
     await _debt(client, counterparty="B", due_date=str(date.today() + timedelta(days=30)))

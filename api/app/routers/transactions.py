@@ -175,7 +175,12 @@ async def unlink_debt(tx_id: uuid.UUID, s: AsyncSession = Depends(get_session)) 
     debt = await s.get(Debt, tx.debt_id)
     tx.kind, tx.debt_id = "regular", None
     if debt:
-        debt.status = "open"
+        # Статус долга — производная от суммы привязанных операций: отвязка
+        # одной из нескольких погашающих операций может оставить долг
+        # покрытым (repaid >= amount) — тогда он должен остаться закрытым.
+        await s.flush()
+        if await debts_service.repaid(s, debt) < debt.amount_minor:
+            debt.status = "open"
     await s.commit()
     await s.refresh(tx)
     return tx
