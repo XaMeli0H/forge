@@ -51,7 +51,7 @@ export default function Transactions() {
         <section key={g.day}>
           <div className="flex justify-between px-4 pt-3 pb-1 text-[11px] uppercase tracking-wider text-dim md:px-6">
             <span>{g.label}</span>
-            <span>{formatMinor(g.items.reduce((s, t) => s + t.amount_base_minor, 0), "EUR")}</span>
+            <span>{formatMinor(g.items.filter(t => t.kind === "regular").reduce((s, t) => s + t.amount_base_minor, 0), "EUR")}</span>
           </div>
           {g.items.map(t => (
             <TransactionRow key={t.id} tx={t} cats={catMap} onClick={() => setModal(t)} />
@@ -64,7 +64,8 @@ export default function Transactions() {
 
       {modal && (
         <TxModal tx={modal === "new" ? null : modal} accounts={accounts.data ?? []}
-          cats={cats.data ?? []} onClose={() => setModal(null)} />
+          cats={cats.data ?? []} onClose={() => setModal(null)}
+          restricted={modal !== "new" && modal.kind !== "regular"} />
       )}
     </div>
   );

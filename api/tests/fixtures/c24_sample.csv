@@ -4,3 +4,6 @@ Kartenzahlung,31.07.2026,30.07.2026 12:34,"-1,98 €",Lidl,,,,Lidl sagt Danke,00
 Online-Kartenzahlung,28.07.2026,27.07.2026 20:53,"-10,47 €",ANTHROPIC,,,,,0000000000,C24 Smartkonto,Freizeit & Unterhaltung,Digitale Produkte & Dienste,
 Gutschrift,25.07.2026,,"3.200,00 €",ACME GmbH,DE02120300000000202051,BYLADEM1001,Gehalt Juli,Monatsgehalt Juli,0000000000,C24 Smartkonto,Gehalt,,
 SEPA-Überweisung,26.07.2026,,"27,50 €",Max Mustermann,DE02100100100006820101,PBNKDEFFXXX,,,0000000000,C24 Smartkonto,Weitere Einnahmen,Weitere Einnahmen,
+Pocket-Umbuchung,25.07.2026,,"-100,00 €",Sparen,,,,,0000000000,C24 Smartkonto,Umbuchung,,
+Pocket-Umbuchung,25.07.2026,,"100,00 €",C24 Smartkonto,,,,,0000000000,Sparen,Umbuchung,,
+Zinszahlung,26.07.2026,,"0,12 €",C24 Bank,,,Zinsen,,0000000000,Sparen,Weitere Einnahmen,,

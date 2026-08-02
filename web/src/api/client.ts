@@ -1,14 +1,27 @@
-export type AccountT = { id: string; name: string; currency: string; kind: string; is_active: boolean };
+export type AccountT = {
+  id: string; name: string; currency: string; kind: string; is_active: boolean;
+  parent_account_id: string | null; target_minor: number | null;
+};
 export type CategoryT = { id: string; name: string; icon: string; parent_id: string | null };
 export type Tx = {
   id: string; account_id: string; amount_minor: number; currency: string;
   amount_base_minor: number; occurred_at: string; merchant: string; note: string;
-  category_id: string | null; source: string; status: string;
+  category_id: string | null; source: string; status: string; kind: string; debt_id: string | null;
+};
+export type PocketT = { id: string; name: string; balance_minor: number; target_minor: number | null };
+export type DebtT = {
+  id: string; direction: string; counterparty: string; amount_minor: number; currency: string;
+  issued_at: string; due_date: string | null; status: string; note: string; repaid_minor: number;
 };
 export type Summary = {
   balance_base_minor: number;
   accounts: { id: string; name: string; currency: string; balance_minor: number; balance_base_minor: number }[];
   month: { spent_base_minor: number; prev_spent_base_minor: number };
+  pockets: { total_minor: number; items: PocketT[] };
+  debts: {
+    lent_open_minor: number; borrowed_open_minor: number; overdue_count: number;
+    next_due: { counterparty: string; due_date: string; direction: string } | null;
+  };
 };
 export type ImportPreview = {
   rows: { booked: string; amount_minor: number; merchant: string; purpose: string;

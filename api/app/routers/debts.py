@@ -1,0 +1,109 @@
+import uuid
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import debts_service as svc
+from app.db import get_session
+from app.models import Debt, Transaction
+from app.schemas import DebtIn, DebtOut, DebtPatch, TxOut
+
+router = APIRouter(prefix="/debts", tags=["debts"])
+
+# Практическая транслитерация: имена контрагентов часто вводятся кириллицей,
+# а в выписках банков (переводы, карточные платежи) — уже латиницей.
+_TRANSLIT = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
+    "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch",
+    "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+}
+
+
+def _translit(word: str) -> str:
+    return "".join(_TRANSLIT.get(ch, ch) for ch in word)
+
+
+def _out(d: Debt, repaid: int) -> dict:
+    return {"id": str(d.id), "direction": d.direction, "counterparty": d.counterparty,
+            "amount_minor": d.amount_minor, "currency": d.currency,
+            "issued_at": d.issued_at.isoformat(),
+            "due_date": d.due_date.isoformat() if d.due_date else None,
+            "status": d.status, "note": d.note, "repaid_minor": repaid}
+
+
+@router.get("", response_model=list[DebtOut])
+async def list_debts(status: str | None = None, s: AsyncSession = Depends(get_session)):
+    q = select(Debt)
+    if status:
+        q = q.where(Debt.status == status)
+    debts = list(await s.scalars(q))
+    debts.sort(key=lambda d: (d.status != "open", d.due_date is None, d.due_date or date.max))
+    return [_out(d, await svc.repaid(s, d)) for d in debts]
+
+
+@router.post("", response_model=DebtOut, status_code=201)
+async def create_debt(body: DebtIn, s: AsyncSession = Depends(get_session)):
+    if body.direction not in ("lent", "borrowed"):
+        raise HTTPException(400, "направление: lent или borrowed")
+    if body.amount_minor <= 0:
+        raise HTTPException(400, "сумма долга должна быть положительной")
+    d = Debt(**body.model_dump())
+    s.add(d)
+    await s.commit()
+    return _out(d, 0)
+
+
+@router.patch("/{debt_id}", response_model=DebtOut)
+async def patch_debt(debt_id: uuid.UUID, body: DebtPatch, s: AsyncSession = Depends(get_session)):
+    d = await s.get(Debt, debt_id)
+    if not d:
+        raise HTTPException(404, "долг не найден")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(d, k, v)
+    await s.commit()
+    return _out(d, await svc.repaid(s, d))
+
+
+@router.post("/{debt_id}/close", response_model=DebtOut)
+async def close_debt(debt_id: uuid.UUID, s: AsyncSession = Depends(get_session)):
+    d = await s.get(Debt, debt_id)
+    if not d:
+        raise HTTPException(404, "долг не найден")
+    d.status = "closed"
+    await s.commit()
+    return _out(d, await svc.repaid(s, d))
+
+
+@router.post("/{debt_id}/reopen", response_model=DebtOut)
+async def reopen_debt(debt_id: uuid.UUID, s: AsyncSession = Depends(get_session)):
+    d = await s.get(Debt, debt_id)
+    if not d:
+        raise HTTPException(404, "долг не найден")
+    d.status = "open"
+    await s.commit()
+    return _out(d, await svc.repaid(s, d))
+
+
+@router.get("/suggestions")
+async def suggestions(s: AsyncSession = Depends(get_session)):
+    debts = list(await s.scalars(select(Debt).where(Debt.status == "open")))
+    out = []
+    for d in debts:
+        words = [w for w in d.counterparty.lower().split() if len(w) >= 4]
+        if not words:
+            continue
+        candidates = words + [_translit(w) for w in words]
+        sign = Transaction.amount_minor > 0 if d.direction == "lent" else Transaction.amount_minor < 0
+        cands = await s.scalars(select(Transaction).where(
+            Transaction.kind == "regular", Transaction.debt_id.is_(None),
+            Transaction.currency == d.currency, sign))
+        for t in cands:
+            ml = t.merchant.lower()
+            if any(w in ml for w in candidates):
+                out.append({"transaction": TxOut.model_validate(t).model_dump(mode="json"),
+                            "debt_id": str(d.id), "counterparty": d.counterparty})
+    return out
