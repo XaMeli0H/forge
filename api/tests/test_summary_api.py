@@ -59,3 +59,73 @@ async def test_summary_display_unavailable(client, session) -> None:
     r = await client.get("/summary?display=USD")  # USD не поддерживается в срезе 1
     assert r.status_code == 503
     assert "курс недоступен" in r.json()["detail"]
+
+
+async def test_spent_ignores_transfers_and_debts(client, session, monkeypatch) -> None:
+    import app.routers.summary as sm
+    from datetime import datetime, timezone
+    monkeypatch.setattr(sm, "_now", lambda: datetime(2026, 8, 1, tzinfo=timezone.utc))
+    from app.models import Account, Transaction
+    a = Account(name="C24", currency="EUR")
+    session.add(a)
+    await session.flush()
+    def tx(minor, kind):
+        return Transaction(account_id=a.id, amount_minor=minor, currency="EUR",
+                           amount_base_minor=minor, kind=kind, source="manual",
+                           occurred_at=datetime(2026, 8, 1, 10, tzinfo=timezone.utc))
+    session.add_all([tx(-1000, "regular"), tx(-5000, "transfer"), tx(-2000, "debt")])
+    await session.commit()
+    body = (await client.get("/summary")).json()
+    assert body["month"]["spent_base_minor"] == -1000            # только regular
+    assert body["balance_base_minor"] == -8000                   # баланс — всё
+
+
+async def test_pockets_and_debts_blocks(client, session) -> None:
+    from datetime import date, timedelta
+    from app.models import Account, Debt, Transaction
+    from app.pockets import UNATTRIBUTED, get_or_create
+    from datetime import datetime, timezone
+    a = Account(name="C24", currency="EUR")
+    session.add(a)
+    await session.flush()
+    sp = await get_or_create(session, a.id, "Sparen")
+    await get_or_create(session, a.id, UNATTRIBUTED)          # нулевой баланс — не попадёт в items
+    session.add(Transaction(account_id=sp.id, amount_minor=80000, currency="EUR",
+                            amount_base_minor=80000, kind="transfer", source="manual",
+                            occurred_at=datetime(2026, 7, 1, tzinfo=timezone.utc)))
+    session.add(Debt(direction="lent", counterparty="Макс", amount_minor=20000, currency="EUR",
+                     issued_at=date(2026, 7, 1), due_date=date.today() - timedelta(days=1)))
+    await session.commit()
+    b = (await client.get("/summary")).json()
+    assert b["pockets"]["total_minor"] == 80000
+    assert b["pockets"]["items"] == [{
+        "id": str(sp.id), "name": "Sparen", "balance_minor": 80000, "target_minor": None,
+    }]
+    assert b["debts"]["lent_open_minor"] == 20000
+    assert b["debts"]["overdue_count"] == 1
+    assert b["debts"]["next_due"]["counterparty"] == "Макс"
+
+
+async def test_pockets_unattributed_last_when_nonzero(client, session) -> None:
+    """__unattributed__ с ненулевым балансом попадает в items последним, под
+    человекопонятным именем — иначе брифовая сортировка «обычные, потом
+    неразобранное» непроверяема."""
+    from datetime import datetime, timezone
+    from app.models import Account, Transaction
+    from app.pockets import UNATTRIBUTED, get_or_create
+    a = Account(name="C24", currency="EUR")
+    session.add(a)
+    await session.flush()
+    sp = await get_or_create(session, a.id, "Sparen")
+    un = await get_or_create(session, a.id, UNATTRIBUTED)
+    session.add(Transaction(account_id=sp.id, amount_minor=80000, currency="EUR",
+                            amount_base_minor=80000, kind="transfer", source="manual",
+                            occurred_at=datetime(2026, 7, 1, tzinfo=timezone.utc)))
+    session.add(Transaction(account_id=un.id, amount_minor=5000, currency="EUR",
+                            amount_base_minor=5000, kind="transfer", source="csv_c24",
+                            occurred_at=datetime(2026, 7, 2, tzinfo=timezone.utc)))
+    await session.commit()
+    b = (await client.get("/summary")).json()
+    assert b["pockets"]["total_minor"] == 85000
+    assert [i["name"] for i in b["pockets"]["items"]] == ["Sparen", "Не распределено"]
+    assert b["pockets"]["items"][-1]["balance_minor"] == 5000

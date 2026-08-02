@@ -2,12 +2,13 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import fx
+from app import debts_service, fx
+from app import pockets as pockets_svc
 from app.db import get_session
-from app.models import Account, Transaction
+from app.models import Account, Debt, Transaction
 
 router = APIRouter(tags=["summary"])
 
@@ -40,8 +41,12 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
         .where(Account.is_active).group_by(Account.id).order_by(Account.name)
     )).all()
 
-    # «Потрачено» = сумма отрицательных amount_base_minor за календарный месяц.
-    neg = case((Transaction.amount_base_minor < 0, Transaction.amount_base_minor), else_=0)
+    # «Потрачено» = сумма отрицательных amount_base_minor за календарный месяц,
+    # только по обычным операциям — переводы между своими счетами и долговые
+    # проводки не являются тратами.
+    neg = case(
+        (and_(Transaction.amount_base_minor < 0, Transaction.kind == "regular"),
+         Transaction.amount_base_minor), else_=0)
     spent, prev_spent = (await s.execute(select(
         func.coalesce(func.sum(neg).filter(Transaction.occurred_at >= _utc(m_start)), 0),
         func.coalesce(func.sum(neg).filter(
@@ -58,6 +63,38 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
         } for a, bal, base in acc_rows],
         "month": {"spent_base_minor": int(spent), "prev_spent_base_minor": int(prev_spent)},
     }
+
+    pocket_items = await pockets_svc.with_balances(s)
+    out["pockets"] = {
+        "total_minor": sum(i["balance_minor"] for i in pocket_items),
+        "items": pocket_items,
+    }
+
+    open_debts = list(await s.scalars(select(Debt).where(Debt.status == "open")))
+    lent_open = borrowed_open = overdue_count = 0
+    next_due: Debt | None = None
+    for d in open_debts:
+        remaining = max(d.amount_minor - await debts_service.repaid(s, d), 0)
+        if d.direction == "lent":
+            lent_open += remaining
+        else:
+            borrowed_open += remaining
+        if d.due_date is not None:
+            if d.due_date < today:
+                overdue_count += 1
+            if next_due is None or d.due_date < next_due.due_date:
+                next_due = d
+    out["debts"] = {
+        "lent_open_minor": int(lent_open),
+        "borrowed_open_minor": int(borrowed_open),
+        "overdue_count": overdue_count,
+        "next_due": {
+            "counterparty": next_due.counterparty,
+            "due_date": next_due.due_date.isoformat(),
+            "direction": next_due.direction,
+        } if next_due else None,
+    }
+
     if display and display != "EUR":
         # Смена отображаемой валюты — по сегодняшнему курсу поверх EUR-агрегатов,
         # сами транзакции не пересчитываются (спека §4).
