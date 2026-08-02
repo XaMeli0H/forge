@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import debts_service, fx
 from app.db import get_session
 from app.models import Account, Debt, Transaction
-from app.schemas import LinkDebtIn, TxIn, TxOut, TxPatch
+from app.pockets import UNATTRIBUTED
+from app.schemas import AttributeIn, LinkDebtIn, TxIn, TxOut, TxPatch
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -52,6 +53,17 @@ async def create_tx(body: TxIn, s: AsyncSession = Depends(get_session)) -> Trans
     return tx
 
 
+@router.get("/unattributed", response_model=list[TxOut])
+async def list_unattributed(s: AsyncSession = Depends(get_session)) -> list[Transaction]:
+    q = (
+        select(Transaction)
+        .join(Account, Account.id == Transaction.account_id)
+        .where(Account.kind == "pocket", Account.name == UNATTRIBUTED)
+        .order_by(Transaction.occurred_at.desc())
+    )
+    return list(await s.scalars(q))
+
+
 @router.patch("/{tx_id}", response_model=TxOut)
 async def patch_tx(
     tx_id: uuid.UUID, body: TxPatch, s: AsyncSession = Depends(get_session)
@@ -60,6 +72,8 @@ async def patch_tx(
     if not tx:
         raise HTTPException(404, "операция не найдена")
     data = body.model_dump(exclude_unset=True)
+    if tx.kind != "regular" and set(data) - {"category_id", "note"}:
+        raise HTTPException(400, "переводы и долговые операции правятся только своими сценариями")
     for k, v in data.items():
         # Явный null очищаем только там, где колонка nullable: category_id — сброс
         # категории. Для остальных полей null означает «не трогать», иначе NOT NULL
@@ -81,8 +95,40 @@ async def delete_tx(tx_id: uuid.UUID, s: AsyncSession = Depends(get_session)) ->
     tx = await s.get(Transaction, tx_id)
     if not tx:
         raise HTTPException(404, "операция не найдена")
+    pair = None
+    if tx.matched_transaction_id:
+        pair = await s.get(Transaction, tx.matched_transaction_id)
+        if pair:
+            pair.matched_transaction_id = None
+        tx.matched_transaction_id = None
+        # Рвём ссылки и сбрасываем их в БД ДО удаления — иначе self-FK
+        # (matched_transaction_id -> transactions.id) не даст удалить строку,
+        # на которую всё ещё ссылается парная нога (SQLAlchemy не шлёт UPDATE
+        # для объекта, помеченного на удаление в этом же flush).
+        await s.flush()
+    if pair:
+        await s.delete(pair)
     await s.delete(tx)
     await s.commit()
+
+
+@router.post("/{tx_id}/attribute", response_model=TxOut)
+async def attribute(
+    tx_id: uuid.UUID, body: AttributeIn, s: AsyncSession = Depends(get_session)
+) -> Transaction:
+    tx = await s.get(Transaction, tx_id)
+    if not tx:
+        raise HTTPException(404, "операция не найдена")
+    source = await s.get(Account, tx.account_id)
+    if not source or source.kind != "pocket" or source.name != UNATTRIBUTED:
+        raise HTTPException(400, "операция не стоит в очереди атрибуции")
+    pocket = await s.get(Account, body.pocket_id)
+    if not pocket or pocket.kind != "pocket" or pocket.parent_account_id != source.parent_account_id:
+        raise HTTPException(400, "целевая копилка должна принадлежать тому же счёту")
+    tx.account_id = pocket.id
+    await s.commit()
+    await s.refresh(tx)
+    return tx
 
 
 @router.post("/{tx_id}/link-debt", response_model=TxOut)
@@ -92,6 +138,8 @@ async def link_debt(
     tx = await s.get(Transaction, tx_id)
     if not tx:
         raise HTTPException(404, "операция не найдена")
+    if tx.kind != "regular":
+        raise HTTPException(400, "к долгу можно привязать только обычную операцию")
     debt = await s.get(Debt, body.debt_id)
     if not debt:
         raise HTTPException(404, "долг не найден")

@@ -1,8 +1,8 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from app import fx
-from app.models import Account
+from app.models import Account, Transaction
 
 
 async def _acc(session, currency="EUR") -> str:
@@ -51,6 +51,21 @@ async def test_link_currency_guard(client, session, monkeypatch) -> None:
         "account_id": uah, "amount_minor": 45000, "occurred_at": "2026-08-02T12:00:00Z"})).json()
     r = await client.post(f"/transactions/{t['id']}/link-debt", json={"debt_id": d["id"]})
     assert r.status_code == 400 and "валюта" in r.json()["detail"]
+
+
+async def test_link_rejects_non_regular_kind(client, session) -> None:
+    """Нога перевода/копилки не должна переклассифицироваться в долговую операцию."""
+    acc = Account(name="C24", currency="EUR")
+    session.add(acc)
+    await session.flush()
+    t = Transaction(account_id=acc.id, amount_minor=100, currency="EUR", amount_base_minor=100,
+                    occurred_at=datetime(2026, 8, 2, 12, 0, 0, tzinfo=timezone.utc), source="manual", kind="transfer")
+    session.add(t)
+    await session.commit()
+    d = await _debt(client)
+    r = await client.post(f"/transactions/{t.id}/link-debt", json={"debt_id": d["id"]})
+    assert r.status_code == 400
+    assert "обычную операцию" in r.json()["detail"]
 
 
 async def test_suggestions_by_name(client, session) -> None:

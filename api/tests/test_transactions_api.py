@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -142,3 +142,89 @@ async def test_fx_unavailable_returns_503(client, session) -> None:
     })
     assert r.status_code == 503
     assert "курс недоступен" in r.json()["detail"]
+
+
+async def test_delete_cascades_pair(client, session) -> None:
+    from app.models import Account, Transaction
+    from app.pockets import get_or_create
+    acc = Account(name="C24", currency="EUR")
+    session.add(acc)
+    await session.flush()
+    pocket = await get_or_create(session, acc.id, "Sparen")
+    a = Transaction(account_id=acc.id, amount_minor=-100, currency="EUR", amount_base_minor=-100,
+                    occurred_at=datetime(2026, 8, 1, 12, 0, 0, tzinfo=timezone.utc), source="manual", kind="transfer")
+    b = Transaction(account_id=pocket.id, amount_minor=100, currency="EUR", amount_base_minor=100,
+                    occurred_at=datetime(2026, 8, 1, 12, 0, 0, tzinfo=timezone.utc), source="manual", kind="transfer")
+    session.add_all([a, b])
+    await session.flush()
+    a.matched_transaction_id, b.matched_transaction_id = b.id, a.id
+    await session.commit()
+    assert (await client.delete(f"/transactions/{a.id}")).status_code == 204
+    assert (await client.get("/transactions")).json() == []
+
+
+async def test_patch_guard_on_transfer(client, session) -> None:
+    from app.models import Account, Transaction
+    acc = Account(name="C24", currency="EUR")
+    session.add(acc)
+    await session.flush()
+    t = Transaction(account_id=acc.id, amount_minor=-100, currency="EUR", amount_base_minor=-100,
+                    occurred_at=datetime(2026, 8, 1, 12, 0, 0, tzinfo=timezone.utc), source="manual", kind="transfer")
+    session.add(t)
+    await session.commit()
+    assert (await client.patch(f"/transactions/{t.id}", json={"amount_minor": -200})).status_code == 400
+    assert (await client.patch(f"/transactions/{t.id}", json={"note": "ок"})).status_code == 200
+
+
+async def test_unattributed_queue_and_attribute(client, session) -> None:
+    from app.models import Account, Transaction
+    from app.pockets import UNATTRIBUTED, get_or_create
+    acc = Account(name="C24", currency="EUR")
+    session.add(acc)
+    await session.flush()
+    unattr = await get_or_create(session, acc.id, UNATTRIBUTED)
+    sparen = await get_or_create(session, acc.id, "Sparen")
+    m = Transaction(account_id=unattr.id, amount_minor=-5000, currency="EUR", amount_base_minor=-5000,
+                    occurred_at=datetime(2026, 8, 1, 12, 0, 0, tzinfo=timezone.utc), source="csv_c24", kind="transfer")
+    session.add(m)
+    await session.commit()
+    q = (await client.get("/transactions/unattributed")).json()
+    assert len(q) == 1
+    r = await client.post(f"/transactions/{m.id}/attribute", json={"pocket_id": str(sparen.id)})
+    assert r.status_code == 200 and r.json()["account_id"] == str(sparen.id)
+    assert (await client.get("/transactions/unattributed")).json() == []
+
+
+async def test_attribute_rejects_foreign_parent(client, session) -> None:
+    """Целевая копилка должна принадлежать тому же банковскому счёту, что и
+    исходная __unattributed__-копилка — иначе деньги «утекут» на чужой счёт."""
+    from app.models import Account, Transaction
+    from app.pockets import UNATTRIBUTED, get_or_create
+    acc = Account(name="C24", currency="EUR")
+    other = Account(name="Mono", currency="EUR")
+    session.add_all([acc, other])
+    await session.flush()
+    unattr = await get_or_create(session, acc.id, UNATTRIBUTED)
+    foreign_pocket = await get_or_create(session, other.id, "Sparen")
+    m = Transaction(account_id=unattr.id, amount_minor=-5000, currency="EUR", amount_base_minor=-5000,
+                    occurred_at=datetime(2026, 8, 1, 12, 0, 0, tzinfo=timezone.utc), source="csv_c24", kind="transfer")
+    session.add(m)
+    await session.commit()
+    r = await client.post(f"/transactions/{m.id}/attribute", json={"pocket_id": str(foreign_pocket.id)})
+    assert r.status_code == 400
+
+
+async def test_attribute_rejects_non_pocket_target(client, session) -> None:
+    from app.models import Account, Transaction
+    from app.pockets import UNATTRIBUTED, get_or_create
+    acc = Account(name="C24", currency="EUR")
+    other_bank = Account(name="Mono", currency="EUR")
+    session.add_all([acc, other_bank])
+    await session.flush()
+    unattr = await get_or_create(session, acc.id, UNATTRIBUTED)
+    m = Transaction(account_id=unattr.id, amount_minor=-5000, currency="EUR", amount_base_minor=-5000,
+                    occurred_at=datetime(2026, 8, 1, 12, 0, 0, tzinfo=timezone.utc), source="csv_c24", kind="transfer")
+    session.add(m)
+    await session.commit()
+    r = await client.post(f"/transactions/{m.id}/attribute", json={"pocket_id": str(acc.id)})
+    assert r.status_code == 400
