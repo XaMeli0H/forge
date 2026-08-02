@@ -7,6 +7,7 @@ const nav = [
   { to: "/", label: "Пульт", icon: "▦" },
   { to: "/transactions", label: "Операции", icon: "⇄" },
   { to: "/accounts", label: "Счета", icon: "▤" },
+  { to: "/debts", label: "Долги", icon: "⚖" },
   { to: "/import", label: "Импорт C24", icon: "⤓" },
 ];
 const soon = [
@@ -37,6 +38,13 @@ export default function Sidebar() {
           <div className="h-full bg-accent/70" style={{ width: `${pct}%` }} />
         </div>
         <div className="mt-1 text-[10px] text-dim">{pct}% от расходов прошлого месяца</div>
+        {(data?.pockets?.total_minor ?? 0) > 0 && (
+          <div className="mt-1 flex justify-between text-[11px] text-dim"><span>отложено</span>
+            <span>{formatMinor(data!.pockets.total_minor, "EUR").replace("+", "")}</span></div>)}
+        {data?.debts && (data.debts.lent_open_minor > 0 || data.debts.borrowed_open_minor > 0) && (
+          <div className="mt-0.5 flex justify-between text-[11px] text-dim">
+            <span>долги {data.debts.overdue_count > 0 && <span className="text-neg">●</span>}</span>
+            <span>+{formatMinor(data.debts.lent_open_minor, "EUR").slice(1)} · −{formatMinor(data.debts.borrowed_open_minor, "EUR").slice(1)}</span></div>)}
       </div>
 
       <nav className="flex flex-col gap-0.5">

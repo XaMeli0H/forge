@@ -4,6 +4,7 @@ import Pult from "./pages/Pult";
 import Transactions from "./pages/Transactions";
 import Accounts from "./pages/Accounts";
 import ImportC24 from "./pages/ImportC24";
+import Debts from "./pages/Debts";
 
 export default function App() {
   return (
@@ -13,6 +14,7 @@ export default function App() {
         <Route path="/transactions" element={<Transactions />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/import" element={<ImportC24 />} />
+        <Route path="/debts" element={<Debts />} />
       </Route>
     </Routes>
   );
