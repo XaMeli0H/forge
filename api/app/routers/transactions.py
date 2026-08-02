@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import fx
+from app import debts_service, fx
 from app.db import get_session
-from app.models import Account, Transaction
-from app.schemas import TxIn, TxOut, TxPatch
+from app.models import Account, Debt, Transaction
+from app.schemas import LinkDebtIn, TxIn, TxOut, TxPatch
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -83,3 +83,36 @@ async def delete_tx(tx_id: uuid.UUID, s: AsyncSession = Depends(get_session)) ->
         raise HTTPException(404, "операция не найдена")
     await s.delete(tx)
     await s.commit()
+
+
+@router.post("/{tx_id}/link-debt", response_model=TxOut)
+async def link_debt(
+    tx_id: uuid.UUID, body: LinkDebtIn, s: AsyncSession = Depends(get_session)
+) -> Transaction:
+    tx = await s.get(Transaction, tx_id)
+    if not tx:
+        raise HTTPException(404, "операция не найдена")
+    debt = await s.get(Debt, body.debt_id)
+    if not debt:
+        raise HTTPException(404, "долг не найден")
+    if tx.currency != debt.currency:
+        raise HTTPException(400, "валюта операции не совпадает с валютой долга")
+    tx.kind, tx.debt_id = "debt", debt.id
+    await debts_service.autoclose(s, debt)
+    await s.commit()
+    await s.refresh(tx)
+    return tx
+
+
+@router.post("/{tx_id}/unlink-debt", response_model=TxOut)
+async def unlink_debt(tx_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> Transaction:
+    tx = await s.get(Transaction, tx_id)
+    if not tx or not tx.debt_id:
+        raise HTTPException(404, "операция не привязана к долгу")
+    debt = await s.get(Debt, tx.debt_id)
+    tx.kind, tx.debt_id = "regular", None
+    if debt:
+        debt.status = "open"
+    await s.commit()
+    await s.refresh(tx)
+    return tx

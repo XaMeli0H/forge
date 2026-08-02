@@ -1,0 +1,75 @@
+from datetime import date, timedelta
+from decimal import Decimal
+
+from app import fx
+from app.models import Account
+
+
+async def _acc(session, currency="EUR") -> str:
+    a = Account(name=f"t-{currency}", currency=currency)
+    session.add(a)
+    await session.commit()
+    return str(a.id)
+
+
+async def _debt(client, **over):
+    body = {"direction": "lent", "counterparty": "Максим Петров", "amount_minor": 20000,
+            "currency": "EUR", "issued_at": "2026-08-01"} | over
+    r = await client.post("/debts", json=body)
+    assert r.status_code == 201
+    return r.json()
+
+
+async def test_lifecycle_lent(client, session) -> None:
+    acc = await _acc(session)
+    d = await _debt(client)
+    t1 = (await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 12000, "occurred_at": "2026-08-02T12:00:00Z",
+        "merchant": "Maksim Petrov"})).json()
+    r = await client.post(f"/transactions/{t1['id']}/link-debt", json={"debt_id": d["id"]})
+    assert r.status_code == 200
+    got = (await client.get("/debts")).json()[0]
+    assert got["repaid_minor"] == 12000 and got["status"] == "open"
+    t2 = (await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 8000, "occurred_at": "2026-08-03T12:00:00Z"})).json()
+    await client.post(f"/transactions/{t2['id']}/link-debt", json={"debt_id": d["id"]})
+    assert (await client.get("/debts")).json()[0]["status"] == "closed"     # автозакрытие
+    await client.post(f"/transactions/{t2['id']}/unlink-debt")
+    assert (await client.get("/debts")).json()[0]["status"] == "open"
+
+
+async def test_link_currency_guard(client, session, monkeypatch) -> None:
+    uah = await _acc(session, "UAH")
+    d = await _debt(client)
+
+    async def fake(_):
+        return Decimal("45.00")
+
+    monkeypatch.setattr(fx, "_fetch_uah_per_eur", fake)
+    fx._cache.clear()
+    t = (await client.post("/transactions", json={
+        "account_id": uah, "amount_minor": 45000, "occurred_at": "2026-08-02T12:00:00Z"})).json()
+    r = await client.post(f"/transactions/{t['id']}/link-debt", json={"debt_id": d["id"]})
+    assert r.status_code == 400 and "валюта" in r.json()["detail"]
+
+
+async def test_suggestions_by_name(client, session) -> None:
+    acc = await _acc(session)
+    d = await _debt(client)                                   # Максим Петров
+    await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 20000, "occurred_at": "2026-08-05T12:00:00Z",
+        "merchant": "PETROV MAKSIM"})
+    await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 500, "occurred_at": "2026-08-05T12:00:00Z",
+        "merchant": "REWE"})
+    sug = (await client.get("/debts/suggestions")).json()
+    assert len(sug) == 1 and sug[0]["debt_id"] == d["id"]
+    assert sug[0]["transaction"]["merchant"] == "PETROV MAKSIM"
+
+
+async def test_overdue_and_sorting(client, session) -> None:
+    await _debt(client, counterparty="A", due_date=str(date.today() - timedelta(days=1)))
+    await _debt(client, counterparty="B", due_date=str(date.today() + timedelta(days=30)))
+    await _debt(client, counterparty="C")                     # без срока
+    lst = (await client.get("/debts?status=open")).json()
+    assert [x["counterparty"] for x in lst] == ["A", "B", "C"]
