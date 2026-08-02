@@ -12,6 +12,7 @@ export type PocketT = { id: string; name: string; balance_minor: number; target_
 export type DebtT = {
   id: string; direction: string; counterparty: string; amount_minor: number; currency: string;
   issued_at: string; due_date: string | null; status: string; note: string; repaid_minor: number;
+  account_id: string | null; account_name: string | null;
 };
 export type Summary = {
   balance_base_minor: number;
