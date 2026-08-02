@@ -10,7 +10,7 @@ FIX = Path(__file__).parent / "fixtures" / "c24_sample.csv"
 
 def test_parses_fixture_with_comma_delimiter_and_bom() -> None:
     rows = parse_c24_csv(FIX.read_bytes())
-    assert len(rows) == 5
+    assert len(rows) == 7
     r = rows[0]
     assert r.booked == date(2026, 7, 31)
     assert r.occurred == datetime(2026, 7, 31, 13, 5)

@@ -29,7 +29,7 @@ async def test_preview(client, session) -> None:
     acc = await _setup(session)
     r = await client.post(f"/imports/c24/preview?account_id={acc}", files=_file())
     body = r.json()
-    assert body["total"] == 5 and body["duplicates"] == 0
+    assert body["total"] == 7 and body["duplicates"] == 0
     first = body["rows"][0]
     assert first["category_name"] == "Продукты" and first["duplicate"] is False
     # Категории без маппинга (не Lebensmittel) уходят в «Прочее» и попадают в unmapped
@@ -42,11 +42,11 @@ async def test_preview(client, session) -> None:
 async def test_commit_idempotent(client, session) -> None:
     acc = await _setup(session)
     r1 = (await client.post(f"/imports/c24/commit?account_id={acc}", files=_file())).json()
-    assert r1 == {"inserted": 5, "skipped": 0}
+    assert r1 == {"inserted": 7, "skipped": 0}
     r2 = (await client.post(f"/imports/c24/commit?account_id={acc}", files=_file())).json()
-    assert r2 == {"inserted": 0, "skipped": 5}   # повторная загрузка ничего не дублирует
+    assert r2 == {"inserted": 0, "skipped": 7}   # повторная загрузка ничего не дублирует
     pr = (await client.post(f"/imports/c24/preview?account_id={acc}", files=_file())).json()
-    assert pr["duplicates"] == 5
+    assert pr["duplicates"] == 7
 
 
 _HEADER = (
