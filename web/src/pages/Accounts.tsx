@@ -27,24 +27,36 @@ export default function Accounts() {
               <span><span className="text-sm font-medium">{a.name}</span> <span className="text-xs text-dim">· {a.currency}</span></span>
               <span className="text-sm font-semibold">{formatMinor(a.balance_minor, a.currency).replace("+", "")}</span>
             </div>
-            {pocketsOf(a.id).map(p => (
-              <button key={p.id} onClick={() => setModal({ pocket: p, parentId: a.id })}
-                className="mt-1 ml-5 flex w-[calc(100%-1.25rem)] flex-col rounded-lg border border-line bg-srf2/60 px-3 py-2 text-left hover:border-accent/40">
-                <span className="flex justify-between text-sm">
-                  <span className="text-dim">◇ {p.name}</span>
-                  <span className="font-semibold">
-                    {formatMinor(p.balance_minor, a.currency).replace("+", "")}
-                    {p.target_minor != null && <span className="font-normal text-dim"> из {formatMinor(p.target_minor, a.currency).replace("+", "")}</span>}
+            {pocketsOf(a.id).map(p => {
+              const locked = p.name === "Не распределено";
+              const body = (
+                <>
+                  <span className="flex justify-between text-sm">
+                    <span className="text-dim">◇ {p.name}</span>
+                    <span className="font-semibold">
+                      {formatMinor(p.balance_minor, a.currency).replace("+", "")}
+                      {p.target_minor != null && <span className="font-normal text-dim"> из {formatMinor(p.target_minor, a.currency).replace("+", "")}</span>}
+                    </span>
                   </span>
-                </span>
-                {p.target_minor != null && p.target_minor > 0 && (
-                  <span className="mt-1.5 h-1 overflow-hidden rounded bg-[#233029]">
-                    <span className="block h-full bg-accent/70"
-                      style={{ width: `${Math.min(100, Math.round((p.balance_minor / p.target_minor) * 100))}%` }} />
-                  </span>
-                )}
-              </button>
-            ))}
+                  {p.target_minor != null && p.target_minor > 0 && (
+                    <span className="mt-1.5 h-1 overflow-hidden rounded bg-[#233029]">
+                      <span className="block h-full bg-accent/70"
+                        style={{ width: `${Math.max(0, Math.min(100, Math.round((p.balance_minor / p.target_minor) * 100)))}%` }} />
+                    </span>
+                  )}
+                </>
+              );
+              return locked ? (
+                <div key={p.id} className="mt-1 ml-5 flex w-[calc(100%-1.25rem)] flex-col rounded-lg border border-line bg-srf2/60 px-3 py-2 text-left">
+                  {body}
+                </div>
+              ) : (
+                <button key={p.id} onClick={() => setModal({ pocket: p, parentId: a.id })}
+                  className="mt-1 ml-5 flex w-[calc(100%-1.25rem)] flex-col rounded-lg border border-line bg-srf2/60 px-3 py-2 text-left hover:border-accent/40">
+                  {body}
+                </button>
+              );
+            })}
             {(accounts.data ?? []).find(x => x.id === a.id)?.kind === "bank" && a.name === "C24" && (
               <button onClick={() => setModal({ pocket: null, parentId: a.id })}
                 className="mt-1 ml-5 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-dim hover:text-ink">+ копилка</button>

@@ -1,11 +1,25 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type AccountT, type ImportPreview } from "../api/client";
+import { api, type AccountT, type ImportPreview, type PocketT, type Tx } from "../api/client";
 import { formatMinor } from "../lib/money";
 
 export default function ImportC24() {
   const qc = useQueryClient();
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: () => api.get<AccountT[]>("/accounts") });
+  const unattributed = useQuery({ queryKey: ["unattributed"], queryFn: () => api.get<Tx[]>("/transactions/unattributed") });
+  const pockets = useQuery({ queryKey: ["pockets"], queryFn: () => api.get<PocketT[]>("/pockets") });
+  const pocketOptions = (pockets.data ?? []).filter(p => p.name !== "Не распределено");
+  const [choice, setChoice] = useState<Record<string, string>>({});
+  const attribute = useMutation({
+    mutationFn: ({ id, pocketId }: { id: string; pocketId: string }) =>
+      api.post(`/transactions/${id}/attribute`, { pocket_id: pocketId }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["unattributed"] });
+      qc.invalidateQueries({ queryKey: ["pockets"] });
+      qc.invalidateQueries({ queryKey: ["summary"] });
+      qc.invalidateQueries({ queryKey: ["transactions"] });
+    },
+  });
   const [accountId, setAccountId] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -81,6 +95,36 @@ export default function ImportC24() {
             onClick={() => doCommit.mutate()}>
             {doCommit.isPending ? "Загрузка…" : `Импортировать ${preview.total - preview.duplicates}`}
           </button>
+        </div>
+      )}
+
+      {unattributed.data && unattributed.data.length > 0 && (
+        <div className="mt-6 max-w-2xl">
+          <h2 className="mb-2 text-sm font-semibold">
+            {unattributed.data.length} переводов ждут уточнения копилки
+          </h2>
+          <div className="overflow-hidden rounded-xl border border-line">
+            {unattributed.data.map(t => {
+              const selected = choice[t.id] ?? pocketOptions[0]?.id ?? "";
+              return (
+                <div key={t.id} className="flex items-center gap-2 border-t border-line/60 bg-srf px-3 py-2 text-sm first:border-t-0">
+                  <span className="w-20 shrink-0 text-xs text-dim">{t.occurred_at.slice(0, 10)}</span>
+                  <span className={`shrink-0 font-semibold ${t.amount_minor < 0 ? "text-neg" : "text-accent"}`}>
+                    {formatMinor(t.amount_minor, t.currency)}
+                  </span>
+                  <select className="ml-auto min-w-0 flex-1 rounded-lg border border-line bg-srf2 px-2 py-1 text-xs"
+                    value={selected} onChange={e => setChoice(c => ({ ...c, [t.id]: e.target.value }))}>
+                    {pocketOptions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  <button className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-xs text-dim hover:text-ink disabled:opacity-40"
+                    disabled={!selected || attribute.isPending}
+                    onClick={() => attribute.mutate({ id: t.id, pocketId: selected })}>
+                    В копилку
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
