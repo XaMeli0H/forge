@@ -39,7 +39,7 @@ export default function PocketModal({ pocket, parentId, onClose }: {
           <input className={field} placeholder="Цель, напр. 1200 (пусто — без цели)" value={target} onChange={e => setTarget(e.target.value)} inputMode="decimal" />
           {pocket && (
             <div className="flex gap-2">
-              <input className={field} placeholder="Фактический баланс (из C24)" value={actual} onChange={e => setActual(e.target.value)} inputMode="decimal" />
+              <input className={`${field} flex-1 min-w-0`} placeholder="Фактический баланс (из C24)" value={actual} onChange={e => setActual(e.target.value)} inputMode="decimal" />
               <button className="shrink-0 rounded-lg border border-line px-3 text-sm text-dim disabled:opacity-40"
                 disabled={!actual || adjust.isPending} onClick={() => adjust.mutate()}>Уточнить</button>
             </div>

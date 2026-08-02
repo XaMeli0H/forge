@@ -65,9 +65,9 @@ export default function DebtModal({ debt, onClose }: {
           </div>
           <input className={field} placeholder="Имя" value={counterparty} onChange={e => setCounterparty(e.target.value)} />
           <div className="flex gap-2">
-            <input className={field} placeholder="Сумма, напр. 100,00" value={amount} onChange={e => setAmount(e.target.value)}
+            <input className={`${field} flex-1 min-w-0`} placeholder="Сумма, напр. 100,00" value={amount} onChange={e => setAmount(e.target.value)}
               inputMode="decimal" disabled={!!debt} />
-            <select className={`${field} w-24 shrink-0`} value={currency} onChange={e => setCurrency(e.target.value)} disabled={!!debt}>
+            <select className="w-24 shrink-0 rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50" value={currency} onChange={e => setCurrency(e.target.value)} disabled={!!debt}>
               <option value="EUR">EUR</option>
               <option value="UAH">UAH</option>
             </select>
