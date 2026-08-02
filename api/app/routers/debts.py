@@ -1,11 +1,12 @@
 import uuid
-from datetime import date
+from datetime import date, datetime, time, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import debts_service as svc
+from app import fx
 from app.db import get_session
 from app.models import Account, Debt, Transaction
 from app.schemas import DebtIn, DebtOut, DebtPatch, TxOut
@@ -43,6 +44,10 @@ def _out(d: Debt, repaid: int, account_name: str | None) -> dict:
             "account_name": account_name}
 
 
+async def _out_with_account(s: AsyncSession, d: Debt, repaid: int) -> dict:
+    return _out(d, repaid, await _account_name(s, d.account_id))
+
+
 @router.get("", response_model=list[DebtOut])
 async def list_debts(status: str | None = None, s: AsyncSession = Depends(get_session)):
     q = select(Debt)
@@ -59,10 +64,49 @@ async def create_debt(body: DebtIn, s: AsyncSession = Depends(get_session)):
         raise HTTPException(400, "направление: lent или borrowed")
     if body.amount_minor <= 0:
         raise HTTPException(400, "сумма долга должна быть положительной")
-    d = Debt(**body.model_dump())
+    data = body.model_dump()
+    account = None
+    if data.get("account_id"):
+        account = await s.get(Account, data["account_id"])
+        if not account:
+            raise HTTPException(404, "счёт не найден")
+        data["currency"] = account.currency          # валюта ← счёт
+    d = Debt(**data)
     s.add(d)
+    await s.flush()
+    if account:
+        signed = -d.amount_minor if d.direction == "lent" else d.amount_minor
+        try:
+            base, rate = await fx.to_eur_minor(signed, account.currency, d.issued_at)
+        except fx.FxUnavailable as e:
+            raise HTTPException(503, f"курс недоступен: {e}") from e
+        s.add(Transaction(
+            account_id=account.id, amount_minor=signed, currency=account.currency,
+            amount_base_minor=base, fx_rate=rate,
+            occurred_at=datetime.combine(d.issued_at, time(12, 0), timezone.utc),
+            merchant=d.counterparty, source="manual", kind="debt",
+            debt_id=d.id, is_debt_issue=True))
     await s.commit()
-    return _out(d, 0, await _account_name(s, d.account_id))
+    return await _out_with_account(s, d, 0)
+
+
+@router.delete("/{debt_id}", status_code=204)
+async def delete_debt(debt_id: uuid.UUID, s: AsyncSession = Depends(get_session)):
+    d = await s.get(Debt, debt_id)
+    if not d:
+        raise HTTPException(404, "долг не найден")
+    issue = await s.scalar(select(Transaction).where(
+        Transaction.debt_id == debt_id, Transaction.is_debt_issue.is_(True)))
+    returns = list(await s.scalars(select(Transaction).where(
+        Transaction.debt_id == debt_id, Transaction.is_debt_issue.is_(False))))
+    for r in returns:
+        r.kind, r.debt_id = "regular", None
+    if issue:
+        issue.debt_id = None
+        await s.flush()
+        await s.delete(issue)
+    await s.delete(d)
+    await s.commit()
 
 
 @router.patch("/{debt_id}", response_model=DebtOut)
