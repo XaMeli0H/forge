@@ -5,6 +5,7 @@ import Transactions from "./pages/Transactions";
 import Accounts from "./pages/Accounts";
 import ImportC24 from "./pages/ImportC24";
 import Debts from "./pages/Debts";
+import Settings from "./pages/Settings";
 
 export default function App() {
   return (
@@ -15,6 +16,7 @@ export default function App() {
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/import" element={<ImportC24 />} />
         <Route path="/debts" element={<Debts />} />
+        <Route path="/settings" element={<Settings />} />
       </Route>
     </Routes>
   );
