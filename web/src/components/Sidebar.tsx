@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { NavLink } from "react-router-dom";
 import { api, type Summary } from "../api/client";
 import { formatMinor } from "../lib/money";
+import { maskMoney } from "../lib/mask";
+import { useSettings } from "../settings/SettingsContext";
 
 const nav = [
   { to: "/", label: "Пульт", icon: "▦" },
@@ -9,6 +11,7 @@ const nav = [
   { to: "/accounts", label: "Счета", icon: "▤" },
   { to: "/debts", label: "Долги", icon: "⚖" },
   { to: "/import", label: "Импорт C24", icon: "⤓" },
+  { to: "/settings", label: "Настройки", icon: "⚙" },
 ];
 const soon = [
   { label: "Обзор" }, { label: "Инвестиции" }, { label: "Задачи" }, { label: "Заметки" },
@@ -16,6 +19,7 @@ const soon = [
 
 export default function Sidebar() {
   const { data } = useQuery({ queryKey: ["summary"], queryFn: () => api.get<Summary>("/summary") });
+  const { settings, toggleHideBalance } = useSettings();
   const spent = data?.month.spent_base_minor ?? 0;
   const prev = data?.month.prev_spent_base_minor ?? 0;
   const pct = prev ? Math.min(100, Math.round((spent / prev) * 100)) : 0;
@@ -29,7 +33,9 @@ export default function Sidebar() {
 
       <div className="mb-3 rounded-xl border border-line bg-gradient-to-br from-[#1d2c25] to-[#151a1e] p-3">
         <div className="text-[10px] uppercase tracking-widest text-dim">Всего · {data?.accounts.length ?? 0} счёта</div>
-        <div className="mt-1 text-xl font-semibold">{data ? formatMinor(data.balance_base_minor, "EUR").replace("+", "") : "…"}</div>
+        <div onClick={toggleHideBalance} className="mt-1 cursor-pointer text-xl font-semibold">
+          {data ? maskMoney(data.balance_base_minor, "EUR", settings.hideBalance).replace("+", "") : "…"}
+        </div>
         <div className="mt-1 flex justify-between text-[11px] text-dim">
           <span>этот месяц</span>
           <span className="text-neg">{data ? formatMinor(spent, "EUR") : "…"}</span>

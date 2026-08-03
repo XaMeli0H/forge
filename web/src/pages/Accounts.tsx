@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type AccountT, type PocketT, type Summary } from "../api/client";
 import { formatMinor } from "../lib/money";
+import { maskMoney } from "../lib/mask";
+import { useSettings } from "../settings/SettingsContext";
 import PocketModal from "../components/PocketModal";
 
 export default function Accounts() {
@@ -9,6 +11,7 @@ export default function Accounts() {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: () => api.get<AccountT[]>("/accounts") });
   const pockets = useQuery({ queryKey: ["pockets"], queryFn: () => api.get<PocketT[]>("/pockets") });
   const [modal, setModal] = useState<{ pocket: PocketT | null; parentId: string } | null>(null);
+  const { settings } = useSettings();
 
   const banks = (summary.data?.accounts ?? []).filter(a =>
     !(accounts.data ?? []).find(x => x.id === a.id)?.parent_account_id);
@@ -25,7 +28,7 @@ export default function Accounts() {
           <div key={a.id}>
             <div className="flex items-center justify-between rounded-xl border border-line bg-srf px-4 py-3">
               <span><span className="text-sm font-medium">{a.name}</span> <span className="text-xs text-dim">· {a.currency}</span></span>
-              <span className="text-sm font-semibold">{formatMinor(a.balance_minor, a.currency).replace("+", "")}</span>
+              <span className="text-sm font-semibold">{maskMoney(a.balance_minor, a.currency, settings.hideBalance).replace("+", "")}</span>
             </div>
             {pocketsOf(a.id).map(p => {
               const locked = p.name === "Не распределено";
@@ -34,7 +37,7 @@ export default function Accounts() {
                   <span className="flex justify-between text-sm">
                     <span className="text-dim">◇ {p.name}</span>
                     <span className="font-semibold">
-                      {formatMinor(p.balance_minor, a.currency).replace("+", "")}
+                      {maskMoney(p.balance_minor, a.currency, settings.hideBalance).replace("+", "")}
                       {p.target_minor != null && <span className="font-normal text-dim"> из {formatMinor(p.target_minor, a.currency).replace("+", "")}</span>}
                     </span>
                   </span>

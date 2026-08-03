@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 
 export type Settings = { fontScale: number; hideBalance: boolean };
 const KEY = "forge.settings";
@@ -38,7 +38,7 @@ const SettingsCtx = createContext<Ctx | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  useEffect(() => {
+  useLayoutEffect(() => {
     saveSettings(settings);
     document.documentElement.style.setProperty("--font-scale", String(settings.fontScale));
   }, [settings]);

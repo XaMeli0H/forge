@@ -13,14 +13,14 @@ export default function Settings() {
           </div>
           <input type="range" min={MIN} max={MAX} step={0.05} value={settings.fontScale}
             onChange={e => setFontScale(Number(e.target.value))}
-            className="w-full accent-[#8fc5a8]" />
+            className="w-full accent-accent" />
           <button onClick={reset} className="mt-2 text-xs text-dim hover:text-ink">Сбросить до 100%</button>
         </section>
         <section className="rounded-xl border border-line bg-srf p-4">
           <label className="flex cursor-pointer items-center justify-between">
             <span><span className="text-sm font-medium">Скрывать баланс</span>
               <span className="block text-xs text-dim">Прячет общий баланс и остатки счетов</span></span>
-            <span onClick={toggleHideBalance}
+            <span onClick={toggleHideBalance} role="switch" aria-checked={settings.hideBalance}
               className={`relative h-6 w-11 shrink-0 rounded-full transition ${settings.hideBalance ? "bg-accent-dim" : "bg-srf2 border border-line"}`}>
               <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-ink transition ${settings.hideBalance ? "left-5 bg-accent" : "left-0.5"}`} />
             </span>
