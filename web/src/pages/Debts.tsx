@@ -16,7 +16,10 @@ function DebtCard({ d, onClick }: { d: DebtT; onClick: () => void }) {
         <span className="font-semibold">{formatMinor(d.repaid_minor, d.currency).replace("+", "")} <span className="font-normal text-dim">из {formatMinor(d.amount_minor, d.currency).replace("+", "")}</span></span>
       </span>
       <span className="mt-1.5 h-1 overflow-hidden rounded bg-srf2"><span className="block h-full bg-accent/70" style={{ width: `${pct}%` }} /></span>
-      <span className={`mt-1 text-xs ${overdue ? "text-neg" : "text-dim"}`}>
+      <span className="mt-1 text-xs text-dim">
+        {d.account_name ? (d.direction === "lent" ? "дал с " : "взял на ") + d.account_name : "в воздухе"}
+      </span>
+      <span className={`mt-0.5 text-xs ${overdue ? "text-neg" : "text-dim"}`}>
         {d.status === "closed" ? "закрыт" : d.due_date ? (overdue ? `просрочен с ${d.due_date}` : `до ${d.due_date}`) : "без срока"}
       </span>
     </button>
