@@ -24,12 +24,12 @@ export default function Pult() {
 
         <div className="rounded-xl border border-line bg-srf p-4">
           <div className="text-[10px] uppercase tracking-widest text-dim">Копилки</div>
-          <div className="mt-1 text-xl font-semibold">{data ? formatMinor(data.pockets.total_minor, "EUR").replace("+", "") : "…"}</div>
+          <div className="mt-1 text-xl font-semibold">{data ? maskMoney(data.pockets.total_minor, "EUR", settings.hideBalance).replace("+", "") : "…"}</div>
           <div className="mt-1 flex flex-col gap-0.5 text-xs text-dim">
             {topPockets.length === 0 && <span>пусто</span>}
             {topPockets.map(p => (
               <span key={p.id} className="flex justify-between"><span>{p.name}</span>
-                <span>{formatMinor(p.balance_minor, "EUR").replace("+", "")}</span></span>
+                <span>{maskMoney(p.balance_minor, "EUR", settings.hideBalance).replace("+", "")}</span></span>
             ))}
           </div>
         </div>

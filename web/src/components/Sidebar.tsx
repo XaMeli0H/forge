@@ -46,7 +46,7 @@ export default function Sidebar() {
         <div className="mt-1 text-[10px] text-dim">{pct}% от расходов прошлого месяца</div>
         {(data?.pockets?.total_minor ?? 0) > 0 && (
           <div className="mt-1 flex justify-between text-[11px] text-dim"><span>отложено</span>
-            <span>{formatMinor(data!.pockets.total_minor, "EUR").replace("+", "")}</span></div>)}
+            <span>{maskMoney(data!.pockets.total_minor, "EUR", settings.hideBalance).replace("+", "")}</span></div>)}
         {data?.debts && (data.debts.lent_open_minor > 0 || data.debts.borrowed_open_minor > 0) && (
           <div className="mt-0.5 flex justify-between text-[11px] text-dim">
             <span>долги {data.debts.overdue_count > 0 && <span className="text-neg">●</span>}</span>
