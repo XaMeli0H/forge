@@ -79,7 +79,16 @@ export default function DebtModal({ debt, onClose }: {
           <input className={field} placeholder="Имя" value={counterparty} onChange={e => setCounterparty(e.target.value)} />
           <select className={field} value={accountId} onChange={e => setAccountId(e.target.value)} disabled={!!debt}>
             <option value="">— без счёта —</option>
-            {(accounts.data ?? []).map(a => <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
+            <optgroup label="Счета">
+              {(accounts.data ?? []).filter(a => a.kind !== "pocket").map(a =>
+                <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
+            </optgroup>
+            {(accounts.data ?? []).some(a => a.kind === "pocket" && a.name !== "__unattributed__") && (
+              <optgroup label="Копилки">
+                {(accounts.data ?? []).filter(a => a.kind === "pocket" && a.name !== "__unattributed__").map(a =>
+                  <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
+              </optgroup>
+            )}
           </select>
           {accountId && (
             <div className="-mt-1.5 text-xs text-dim">
