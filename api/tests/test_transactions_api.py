@@ -136,7 +136,7 @@ async def test_patch_and_delete_unknown_404(client, session) -> None:
 
 
 async def test_fx_unavailable_returns_503(client, session) -> None:
-    acc = await _acc(session, "USD")
+    acc = await _acc(session, "GBP")  # Unsupported currency
     r = await client.post("/transactions", json={
         "account_id": acc, "amount_minor": -100, "occurred_at": "2026-07-29T12:00:00Z",
     })

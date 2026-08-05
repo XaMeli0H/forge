@@ -34,3 +34,18 @@ async def test_unavailable(monkeypatch) -> None:
     fx._cache.clear()
     with pytest.raises(fx.FxUnavailable):
         await fx.to_eur_minor(-100, "UAH", date(2026, 7, 29))
+
+
+async def test_usd_cross_via_nbu(monkeypatch) -> None:
+    async def eur(d: date) -> Decimal:
+        return Decimal("45.00")   # UAH за 1 EUR
+
+    async def usd(d: date) -> Decimal:
+        return Decimal("41.00")   # UAH за 1 USD
+
+    monkeypatch.setattr(fx, "_fetch_uah_per_eur", eur)
+    monkeypatch.setattr(fx, "_fetch_uah_per_usd", usd)
+    fx._cache.clear()
+    base, rate = await fx.to_eur_minor(10000, "USD", date(2026, 8, 5))  # 100 USD
+    assert rate == Decimal("45.00") / Decimal("41.00")                  # USD за 1 EUR
+    assert base == round(10000 / (Decimal("45.00") / Decimal("41.00")))   # ≈ 9111 (91.11 €)

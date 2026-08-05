@@ -56,7 +56,7 @@ async def test_summary_display_uah(client, session, monkeypatch) -> None:
 
 
 async def test_summary_display_unavailable(client, session) -> None:
-    r = await client.get("/summary?display=USD")  # USD не поддерживается в срезе 1
+    r = await client.get("/summary?display=GBP")  # GBP is unsupported
     assert r.status_code == 503
     assert "курс недоступен" in r.json()["detail"]
 
