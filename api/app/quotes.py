@@ -55,8 +55,10 @@ class FinnhubProvider:
                         # Convert price to minor units (e.g., cents)
                         # multiply by 100 and round to nearest integer
                         out[sym] = int((Decimal(str(price)) * 100).quantize(Decimal(1), ROUND_HALF_UP))
-                except (httpx.HTTPError, ValueError):
-                    # Partial success: continue with other symbols
+                except (httpx.HTTPError, ValueError, ArithmeticError):
+                    # Partial success: continue with other symbols.
+                    # ArithmeticError covers decimal.InvalidOperation raised when the
+                    # returned price field is present but not a valid number (e.g. "N/A").
                     continue
         return out
 

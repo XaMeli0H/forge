@@ -1,7 +1,6 @@
 import httpx
-import pytest
 
-from app.quotes import FinnhubProvider, QuoteError
+from app.quotes import FinnhubProvider
 
 
 async def test_fetch_quotes_batch():
@@ -29,3 +28,17 @@ async def test_fetch_quotes_partial_failure():
     prov = FinnhubProvider(api_key="k", transport=httpx.MockTransport(handler))
     out = await prov.fetch_quotes(["AAPL", "BAD"])
     assert out == {"AAPL": 1000}  # BAD пропущен, не падаем
+
+
+async def test_fetch_quotes_non_numeric_price():
+    """Test that a 200 response with a non-numeric price field is skipped, not fatal."""
+
+    async def handler(request):
+        sym = dict(request.url.params)["symbol"]
+        if sym == "WEIRD":
+            return httpx.Response(200, json={"c": "N/A"})  # non-numeric price
+        return httpx.Response(200, json={"c": 10.0})
+
+    prov = FinnhubProvider(api_key="k", transport=httpx.MockTransport(handler))
+    out = await prov.fetch_quotes(["WEIRD", "AAPL"])
+    assert out == {"AAPL": 1000}  # WEIRD пропущен (нечисловая цена), вызов не падает
