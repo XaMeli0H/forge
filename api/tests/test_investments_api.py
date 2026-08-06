@@ -1,5 +1,9 @@
-from app import quotes
 from decimal import Decimal
+
+from sqlalchemy import select
+
+from app import fx, quotes
+from app.models import InvestmentValueLog
 
 
 async def test_refresh_endpoint(client, session, monkeypatch):
@@ -35,3 +39,103 @@ async def test_refresh_no_provider(client, session, monkeypatch):
     monkeypatch.setattr(quotes, "get_provider", lambda: None)
     r = await client.post("/investments/refresh-prices")
     assert r.status_code == 200 and r.json()["provider"] is None
+
+
+def _fake_fx(monkeypatch):
+    async def fake(amount, currency, on):
+        return amount, Decimal(1)
+
+    monkeypatch.setattr(fx, "to_eur_minor", fake)
+
+
+async def test_crud_investment(client, session, monkeypatch):
+    _fake_fx(monkeypatch)
+    r = await client.post("/investments", json={
+        "kind": "cs_cases", "name": "CS cases",
+        "currency": "USD", "cost_minor": 95300, "value_minor": 92729,
+    })
+    assert r.status_code == 201
+    iid = r.json()["id"]
+
+    assert (await client.get("/investments")).json()[0]["name"] == "CS cases"
+
+    r = await client.patch(f"/investments/{iid}", json={"value_minor": 90000})
+    assert r.json()["value_minor"] == 90000
+
+    assert (await client.delete(f"/investments/{iid}")).status_code == 204
+    assert (await client.get("/investments")).json() == []
+
+
+async def test_price_source_inferred_from_kind(client, session, monkeypatch):
+    _fake_fx(monkeypatch)
+    r = await client.post("/investments", json={
+        "kind": "stock", "name": "Apple", "currency": "USD",
+        "ticker": "AAPL", "quantity": "2",
+    })
+    assert r.status_code == 201
+    assert r.json()["price_source"] == "auto"
+
+    r2 = await client.post("/investments", json={
+        "kind": "other", "name": "Gold", "currency": "USD", "value_minor": 10000,
+    })
+    assert r2.status_code == 201
+    assert r2.json()["price_source"] == "manual"
+    # price_source в теле запроса игнорируется — сервер сам выводит его из kind.
+    r3 = await client.post("/investments", json={
+        "kind": "other", "name": "Gold2", "currency": "USD",
+        "price_source": "auto", "value_minor": 10000,
+    })
+    assert r3.status_code == 201
+    assert r3.json()["price_source"] == "manual"
+
+
+async def test_manual_value_change_writes_log(client, session, monkeypatch):
+    _fake_fx(monkeypatch)
+    r = await client.post("/investments", json={
+        "kind": "cs_cases", "name": "CS cases", "currency": "USD",
+        "cost_minor": 95300, "value_minor": 92729,
+    })
+    iid = r.json()["id"]
+    logs = (await session.scalars(select(InvestmentValueLog))).all()
+    assert len(logs) == 1
+    assert logs[0].value_minor == 92729 and logs[0].value_base_minor == 92729
+
+    await client.patch(f"/investments/{iid}", json={"value_minor": 90000})
+    logs = (await session.scalars(select(InvestmentValueLog))).all()
+    assert len(logs) == 2
+    assert logs[-1].value_minor == 90000
+
+
+async def test_stock_requires_ticker_and_quantity(client, session, monkeypatch):
+    _fake_fx(monkeypatch)
+    r = await client.post("/investments", json={
+        "kind": "stock", "name": "No ticker", "currency": "USD",
+    })
+    assert r.status_code == 400
+
+    r2 = await client.post("/investments", json={
+        "kind": "stock", "name": "No qty", "currency": "USD", "ticker": "TSLA",
+    })
+    assert r2.status_code == 400
+
+
+async def test_unknown_kind_rejected(client, session, monkeypatch):
+    _fake_fx(monkeypatch)
+    r = await client.post("/investments", json={
+        "kind": "bogus", "name": "X", "currency": "USD",
+    })
+    assert r.status_code == 400
+
+
+async def test_patch_not_found(client, session):
+    import uuid
+
+    r = await client.patch(f"/investments/{uuid.uuid4()}", json={"note": "x"})
+    assert r.status_code == 404
+
+
+async def test_delete_not_found(client, session):
+    import uuid
+
+    r = await client.delete(f"/investments/{uuid.uuid4()}")
+    assert r.status_code == 404

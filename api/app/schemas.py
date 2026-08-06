@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -117,3 +118,44 @@ class LinkDebtIn(BaseModel):
 
 class AttributeIn(BaseModel):
     pocket_id: uuid.UUID
+
+
+class InvestmentIn(BaseModel):
+    kind: str
+    name: str
+    currency: str = "USD"
+    ticker: str | None = None
+    quantity: Decimal | None = None
+    cost_minor: int = 0
+    value_minor: int = 0
+    alert_price_minor: int | None = None
+    note: str = ""
+
+
+class InvestmentPatch(BaseModel):
+    name: str | None = None
+    ticker: str | None = None
+    quantity: Decimal | None = None
+    cost_minor: int | None = None
+    value_minor: int | None = None
+    alert_price_minor: int | None = None
+    is_active: bool | None = None
+    note: str | None = None
+
+
+class InvestmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    kind: str
+    name: str
+    currency: str
+    ticker: str | None
+    quantity: Decimal | None
+    cost_minor: int
+    unit_price_minor: int | None
+    value_minor: int
+    price_source: str
+    last_priced_at: datetime | None
+    alert_price_minor: int | None
+    is_active: bool
+    note: str
