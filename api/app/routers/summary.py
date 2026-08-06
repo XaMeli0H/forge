@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import debts_service, fx
 from app import pockets as pockets_svc
 from app.db import get_session
-from app.models import Account, Debt, Transaction
+from app.models import Account, Debt, Investment, Transaction
 
 router = APIRouter(tags=["summary"])
 
@@ -93,6 +93,34 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
             "due_date": next_due.due_date.isoformat(),
             "direction": next_due.direction,
         } if next_due else None,
+    }
+
+    # Инвестиции — сумма по активным позициям, сгруппированная по валюте (обычно
+    # 1-2 валюты за запрос), каждая конвертируется в EUR через fx (кэш по
+    # (currency, date) — повторный вызов той же валюты не бьёт по сети).
+    inv_rows = (await s.execute(
+        select(Investment.currency,
+               func.coalesce(func.sum(Investment.cost_minor), 0),
+               func.coalesce(func.sum(Investment.value_minor), 0),
+               func.count())
+        .where(Investment.is_active).group_by(Investment.currency)
+    )).all()
+
+    cost_base = value_base = count = 0
+    try:
+        for currency, cost_sum, value_sum, cnt in inv_rows:
+            cost_eur, _ = await fx.to_eur_minor(int(cost_sum), currency, today)
+            value_eur, _ = await fx.to_eur_minor(int(value_sum), currency, today)
+            cost_base += cost_eur
+            value_base += value_eur
+            count += cnt
+    except fx.FxUnavailable as e:
+        raise HTTPException(503, f"курс недоступен: {e}") from e
+
+    out["investments"] = {
+        "cost_base_minor": int(cost_base),
+        "value_base_minor": int(value_base),
+        "count": int(count),
     }
 
     if display and display != "EUR":
