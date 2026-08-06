@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 
 const items = [
+  { to: "/investments", label: "Инвестиции", icon: "⬖" },
   { to: "/debts", label: "Долги", icon: "⚖" },
   { to: "/import", label: "Импорт C24", icon: "⤓" },
   { to: "/settings", label: "Настройки", icon: "⚙" },

@@ -11,7 +11,7 @@ const items = [
 export default function BottomNav() {
   const [more, setMore] = useState(false);
   const { pathname } = useLocation();
-  const moreActive = ["/debts", "/import", "/settings"].includes(pathname);
+  const moreActive = ["/investments", "/debts", "/import", "/settings"].includes(pathname);
   return (
     <>
       <nav className="fixed inset-x-0 bottom-0 z-10 flex justify-around border-t border-line bg-srf py-2 md:hidden">
