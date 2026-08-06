@@ -202,6 +202,13 @@ async def test_import_cases(client, session):
     assert inv["kind"] == "cs_cases" and inv["cost_minor"] == round((0.75 * 387 + 1 * 108) * 100)
 
 
+async def test_import_cases_empty_rows_rejected(client, session):
+    # Пустой массив rows валиден по типам, но бессмыслен → 422 (Field min_length=1),
+    # а не 500 из-за sum() по пустому генератору.
+    r = await client.post("/investments/import-cases", json={"rows": [], "currency": "USD"})
+    assert r.status_code == 422
+
+
 async def test_import_cases_upserts_same_position(client, session, monkeypatch):
     _fake_fx(monkeypatch)
     # Уже есть позиция cs_cases с заданной текущей стоимостью (value_minor).

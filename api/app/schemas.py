@@ -150,7 +150,7 @@ class CaseImportRow(BaseModel):
 
 
 class CaseImportIn(BaseModel):
-    rows: list[CaseImportRow]
+    rows: list[CaseImportRow] = Field(min_length=1)
     currency: str = "USD"
 
 
