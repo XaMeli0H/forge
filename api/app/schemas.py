@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class AccountOut(BaseModel):
@@ -170,3 +170,9 @@ class InvestmentOut(BaseModel):
     alert_price_minor: int | None
     is_active: bool
     note: str
+
+    @field_serializer("quantity")
+    def _ser_quantity(self, q: Decimal | None) -> float | None:
+        # Pydantic v2 по умолчанию отдаёт Decimal JSON-строкой ("3.5") — фронт
+        # ждёт число (quantity — количество, не деньги; float здесь допустим).
+        return float(q) if q is not None else None

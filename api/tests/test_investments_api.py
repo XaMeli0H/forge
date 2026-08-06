@@ -126,6 +126,22 @@ async def test_manual_value_change_writes_log(client, session, monkeypatch):
     assert logs[-1].value_minor == 90000
 
 
+async def test_quantity_serialized_as_number(client, session, monkeypatch):
+    # Wire-контракт фронта: quantity — JSON-число, не строка (Pydantic v2 по
+    # умолчанию отдаёт Decimal строкой "3.5" — ловим регрессию field_serializer).
+    _fake_fx(monkeypatch)
+    r = await client.post("/investments", json={
+        "kind": "stock", "name": "Apple", "currency": "USD",
+        "ticker": "AAPL", "quantity": "3.5",
+    })
+    assert r.status_code == 201
+
+    body = (await client.get("/investments")).json()
+    q = body[0]["quantity"]
+    assert not isinstance(q, str)
+    assert isinstance(q, float) and q == 3.5
+
+
 async def test_non_stock_nulls_ticker_and_quantity(client, session, monkeypatch):
     _fake_fx(monkeypatch)
     r = await client.post("/investments", json={
