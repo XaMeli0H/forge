@@ -42,3 +42,47 @@ async def test_fetch_quotes_non_numeric_price():
     prov = FinnhubProvider(api_key="k", transport=httpx.MockTransport(handler))
     out = await prov.fetch_quotes(["WEIRD", "AAPL"])
     assert out == {"AAPL": 1000}  # WEIRD пропущен (нечисловая цена), вызов не падает
+
+
+async def test_search_maps_finnhub_result():
+    """Test that search maps Finnhub /search response to ticker/name/currency."""
+
+    async def handler(request):
+        assert request.url.params["q"] == "AAPL"
+        return httpx.Response(200, json={
+            "count": 2,
+            "result": [
+                {"symbol": "AAPL", "description": "APPLE INC", "type": "Common Stock"},
+                {"symbol": "AAPL.SW", "description": "APPLE INC", "type": "Common Stock"},
+            ],
+        })
+
+    prov = FinnhubProvider(api_key="k", transport=httpx.MockTransport(handler))
+    out = await prov.search("AAPL")
+    assert out == [
+        {"ticker": "AAPL", "name": "APPLE INC", "currency": "USD"},
+        {"ticker": "AAPL.SW", "name": "APPLE INC", "currency": "USD"},
+    ]
+
+
+async def test_search_limits_to_ten_results():
+    """Test that search returns at most ~10 results even if Finnhub returns more."""
+
+    async def handler(request):
+        result = [{"symbol": f"SYM{i}", "description": f"Company {i}"} for i in range(25)]
+        return httpx.Response(200, json={"count": 25, "result": result})
+
+    prov = FinnhubProvider(api_key="k", transport=httpx.MockTransport(handler))
+    out = await prov.search("SYM")
+    assert len(out) == 10
+
+
+async def test_search_returns_empty_on_error():
+    """Test that search returns [] instead of raising when Finnhub errors (e.g. 429)."""
+
+    async def handler(request):
+        return httpx.Response(429)
+
+    prov = FinnhubProvider(api_key="k", transport=httpx.MockTransport(handler))
+    out = await prov.search("AAPL")
+    assert out == []

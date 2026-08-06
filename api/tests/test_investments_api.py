@@ -41,6 +41,26 @@ async def test_refresh_no_provider(client, session, monkeypatch):
     assert r.status_code == 200 and r.json()["provider"] is None
 
 
+async def test_symbol_search_endpoint(client, session, monkeypatch):
+    """Test that /investments/symbol-search proxies to the provider's search method."""
+    class P:
+        async def search(self, q):
+            assert q == "AAPL"
+            return [{"ticker": "AAPL", "name": "APPLE INC", "currency": "USD"}]
+
+    monkeypatch.setattr(quotes, "get_provider", lambda: P())
+    r = await client.get("/investments/symbol-search", params={"q": "AAPL"})
+    assert r.status_code == 200
+    assert r.json() == [{"ticker": "AAPL", "name": "APPLE INC", "currency": "USD"}]
+
+
+async def test_symbol_search_no_provider(client, session, monkeypatch):
+    """Test that /investments/symbol-search returns [] when no provider is configured."""
+    monkeypatch.setattr(quotes, "get_provider", lambda: None)
+    r = await client.get("/investments/symbol-search", params={"q": "AAPL"})
+    assert r.status_code == 200 and r.json() == []
+
+
 def _fake_fx(monkeypatch):
     async def fake(amount, currency, on):
         return amount, Decimal(1)

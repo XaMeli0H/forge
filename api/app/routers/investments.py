@@ -84,6 +84,16 @@ async def delete_investment(investment_id: uuid.UUID, s: AsyncSession = Depends(
     await s.commit()
 
 
+@router.get("/symbol-search")
+async def symbol_search(q: str) -> list[dict]:
+    """Search for ticker symbols via the quote provider (autocomplete).
+
+    Returns an empty list if no provider is configured.
+    """
+    prov = quotes.get_provider()
+    return await prov.search(q) if prov else []
+
+
 @router.post("/refresh-prices")
 async def refresh_prices(s: AsyncSession = Depends(get_session)):
     """Refresh investment prices from quote provider.

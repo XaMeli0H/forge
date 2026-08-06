@@ -21,10 +21,20 @@ class QuoteProvider(Protocol):
         """
         ...
 
+    async def search(self, q: str) -> list[dict]:
+        """
+        Search for ticker symbols matching a query string.
+
+        Returns a list of dicts with keys: ticker, name, currency.
+        """
+        ...
+
 
 class FinnhubProvider:
     """Finnhub API quote provider."""
     URL = "https://finnhub.io/api/v1/quote"
+    SEARCH_URL = "https://finnhub.io/api/v1/search"
+    SEARCH_LIMIT = 10
 
     def __init__(self, api_key: str, transport: httpx.AsyncBaseTransport | None = None):
         self._key = api_key
@@ -61,6 +71,28 @@ class FinnhubProvider:
                     # returned price field is present but not a valid number (e.g. "N/A").
                     continue
         return out
+
+    async def search(self, q: str) -> list[dict]:
+        """
+        Search for ticker symbols matching a query string via Finnhub's /search endpoint.
+
+        Finnhub's search response doesn't include currency, so we default it to "USD"
+        (a deliberate simplification — the user can correct it when adding the position).
+
+        Returns an empty list on any HTTP/parsing error instead of raising, and limits
+        the result to the first SEARCH_LIMIT matches.
+        """
+        try:
+            async with httpx.AsyncClient(timeout=10, transport=self._transport) as c:
+                r = await c.get(self.SEARCH_URL, params={"q": q, "token": self._key})
+                r.raise_for_status()
+                results = r.json().get("result", [])
+        except (httpx.HTTPError, ValueError):
+            return []
+        return [
+            {"ticker": item["symbol"], "name": item["description"], "currency": "USD"}
+            for item in results[: self.SEARCH_LIMIT]
+        ]
 
 
 def get_provider() -> QuoteProvider | None:
