@@ -16,6 +16,7 @@
 - Котировки персистятся в строке позиции; обычные чтения в внешний API не ходят. Провайдер за интерфейсом `QuoteProvider`; первая реализация Finnhub, `FINNHUB_API_KEY` из env (не в git). Нет ключа → refresh недоступен, цены ручные.
 - Нет фонового шедулера. Обновление цен: кнопка + ленивый TTL (12ч).
 - `/series` — обобщённый (`entity=capital|investments|investment:<id>|account:<id>|pocket:<id>`), гранулярность выводится из периода. Новые копилки/позиции появляются в селекторе автоматически.
+- Выбор периода — и относительный (1М/3М/6М/1Г/Всё), И **абсолютный** (любой месяц любого года). Единый пикер месяца/года используется на «Операции» и «Обзоре» (данные уже в БД — это фильтр по дате). См. Amendment: Task 5.4 (бэк) + Task 6.4 (фронт).
 - «Капитал» = счета+копилки+инвестиции (без долгов). Долги — отдельная мелкая аннотация `+lent`/`−borrowed`.
 - График — лёгкий SVG без чарт-библиотеки; вести по навыку dataviz. UI-копирайт — русский.
 - Следовать паттернам: async-роутеры с `Depends(get_session)`, сервисы в `app/*.py`, схемы pydantic `ConfigDict(from_attributes=True)`; фронт — `api.get/post/patch/del`, `useQuery`, токены `border-line/bg-srf/bg-srf2/text-dim/text-ink/bg-accent`, `maskMoney` для сумм (срез 4).
@@ -541,3 +542,37 @@ export function pnl(cost:number, value:number){ const abs=value-cost;
 
 ## Порядок исполнения
 Фазы строго по номерам (каждая — рабочее ПО). Наблюдаемость/алерты (8–9) — низший приоритет: если упрёмся в лимит, ядро (1–7) самодостаточно. Журнал прогресса — `.superpowers/sdd/2026-08-05-slice5/progress.md`.
+
+---
+
+## Amendment (2026-08-05): выбор произвольного месяца/года
+
+Требование пользователя: и на «Операции», и в «Обзоре» — выбор любого месяца любого года (C24 отдаёт ~3 месяца за импорт, но история копится в БД → это фильтр по дате). Исполнять: **Task 5.4 сразу после 5.3**, **Task 6.4 сразу после 6.3**.
+
+### Task 5.4: Абсолютный месяц — `/series` и `/transactions` (бэкенд)
+
+**Files:**
+- Modify: `api/app/routers/series.py` (парсинг `period=month:YYYY-MM`), `api/app/routers/transactions.py` (опц. `?month=YYYY-MM`)
+- Test: `api/tests/test_series.py`, `api/tests/test_transactions_api.py`
+
+**Interfaces:**
+- `GET /series?entity=<sel>&period=month:2026-07` → точки за указанный календарный месяц (шаг — день). Границы месяца в UTC (переиспользовать логику `_month_bounds`/`_utc` из `summary.py`).
+- `GET /transactions?month=2026-07` → только операции этого месяца; без параметра — прежнее поведение. Неверный формат → 422.
+
+- [ ] **Step 1: Failing tests** — `/series?...&period=month:2026-07` возвращает точки в границах июля; `/transactions?month=2026-07` фильтрует; `period=month:xxxx` → 422.
+- [ ] **Step 2: Run fail. Step 3:** распарсить `month:YYYY-MM` (валидация `^\d{4}-\d{2}$`), считать `(m_start, next_start)` и фильтровать `occurred_at`. **Step 4: pass. Step 5:** commit `feat: абсолютный месяц в /series и /transactions`.
+
+### Task 6.4: Пикер месяца/года — «Операции» + «Обзор» (фронт)
+
+**Files:**
+- Create: `web/src/components/MonthYearPicker.tsx`
+- Modify: `web/src/pages/Transactions.tsx`, `web/src/pages/Overview.tsx`
+- Test: `web/src/components/monthYearPicker.test.ts` (чистая функция навигации)
+
+**Interfaces:**
+- `MonthYearPicker({ value:string /* 'YYYY-MM' */, onChange:(ym:string)=>void })` — «‹ Июль 2026 ›» + выпадашка выбора месяца и года (любой год). Чистая функция `shiftMonth(ym, delta): string` (декабрь→январь со сменой года) — вынести и покрыть тестом.
+- «Операции»: состояние выбранного месяца (дефолт — текущий) → `useQuery(["transactions",ym], () => api.get('/transactions?month='+ym))`; стрелки листают месяцы. Токены `border-line/bg-srf/text-dim`.
+- «Обзор»: в селекторе периода добавить режим «Месяц» — тот же `MonthYearPicker` → `/series?period=month:'+ym`. Относительные периоды 1М/3М/6М/1Г/Всё остаются.
+
+- [ ] **Step 1: Failing test** — `shiftMonth("2026-12", 1) === "2027-01"`, `shiftMonth("2026-01", -1) === "2025-12"`.
+- [ ] **Step 2: fail. Step 3:** реализовать `shiftMonth` + компонент по образцу существующих (модалки/`Accounts.tsx`); интегрировать в обе страницы. **Step 4:** прогнать `npx vitest run`. **Step 5:** commit `feat: пикер месяца/года на Операциях и Обзоре`.
