@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime, timezone
+from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import fx, quotes, investments_service as svc
 from app.db import get_session
 from app.models import Investment, InvestmentValueLog
-from app.schemas import InvestmentIn, InvestmentOut, InvestmentPatch
+from app.schemas import CaseImportIn, InvestmentIn, InvestmentOut, InvestmentPatch
 
 router = APIRouter(prefix="/investments", tags=["investments"])
 
@@ -92,6 +93,31 @@ async def symbol_search(q: str) -> list[dict]:
     """
     prov = quotes.get_provider()
     return await prov.search(q) if prov else []
+
+
+@router.post("/import-cases", response_model=InvestmentOut)
+async def import_cases(body: CaseImportIn, s: AsyncSession = Depends(get_session)) -> Investment:
+    """Импорт кейсов CS из экспорта тула: агрегирует rows в одну позицию kind=cs_cases.
+
+    cost_minor пересчитывается из переданных rows целиком (не суммируется с прошлым импортом).
+    value_minor существующей позиции не трогаем — текущей цены в экспорте нет.
+    """
+    total = sum(Decimal(str(r.priceBuy)) * r.quantity for r in body.rows)
+    cost_minor = int((total * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+    inv = await s.scalar(select(Investment).where(Investment.kind == "cs_cases"))
+    if inv:
+        inv.cost_minor = cost_minor
+        inv.currency = body.currency
+    else:
+        inv = Investment(
+            kind="cs_cases", name="CS cases", currency=body.currency,
+            cost_minor=cost_minor, value_minor=0, price_source="manual",
+        )
+        s.add(inv)
+    await s.commit()
+    await s.refresh(inv)
+    return inv
 
 
 @router.post("/refresh-prices")

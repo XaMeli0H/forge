@@ -191,3 +191,34 @@ async def test_delete_not_found(client, session):
 
     r = await client.delete(f"/investments/{uuid.uuid4()}")
     assert r.status_code == 404
+
+
+async def test_import_cases(client, session):
+    payload = {"rows": [{"name": "Fracture Case", "priceBuy": 0.75, "quantity": 387},
+                         {"name": "Clutch Case", "priceBuy": 1, "quantity": 108}], "currency": "USD"}
+    r = await client.post("/investments/import-cases", json=payload)
+    assert r.status_code == 200
+    inv = (await client.get("/investments")).json()[0]
+    assert inv["kind"] == "cs_cases" and inv["cost_minor"] == round((0.75 * 387 + 1 * 108) * 100)
+
+
+async def test_import_cases_upserts_same_position(client, session, monkeypatch):
+    _fake_fx(monkeypatch)
+    # Уже есть позиция cs_cases с заданной текущей стоимостью (value_minor).
+    r = await client.post("/investments", json={
+        "kind": "cs_cases", "name": "CS cases", "currency": "USD",
+        "cost_minor": 1000, "value_minor": 92729,
+    })
+    iid = r.json()["id"]
+
+    payload = {"rows": [{"name": "Fracture Case", "priceBuy": 0.75, "quantity": 387},
+                         {"name": "Clutch Case", "priceBuy": 1, "quantity": 108}], "currency": "USD"}
+    r2 = await client.post("/investments/import-cases", json=payload)
+    assert r2.status_code == 200
+
+    rows = (await client.get("/investments")).json()
+    assert len(rows) == 1
+    inv = rows[0]
+    assert inv["id"] == iid
+    assert inv["cost_minor"] == round((0.75 * 387 + 1 * 108) * 100)
+    assert inv["value_minor"] == 92729

@@ -143,6 +143,17 @@ class InvestmentPatch(BaseModel):
     note: str | None = None
 
 
+class CaseImportRow(BaseModel):
+    name: str
+    priceBuy: float
+    quantity: int
+
+
+class CaseImportIn(BaseModel):
+    rows: list[CaseImportRow]
+    currency: str = "USD"
+
+
 class InvestmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
