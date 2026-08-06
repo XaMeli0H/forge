@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Investment } from "../api/client";
 import { parseAmountInput } from "../lib/money";
+import { canSubmit } from "../lib/investmentForm";
 
 type Suggestion = { ticker: string; name: string; currency: string };
 
@@ -86,9 +87,7 @@ export default function InvestmentModal({ investment, onClose }: {
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";
 
-  const canSave = kind === "stock"
-    ? tickerSelected && !!ticker.trim() && !!quantity.trim() && !!cost.trim()
-    : !!name.trim() && !!cost.trim() && !!value.trim();
+  const canSave = canSubmit(kind, { ticker, quantity, cost, name, value });
 
   return (
     <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/50 md:items-center" onClick={onClose}>
@@ -127,7 +126,15 @@ export default function InvestmentModal({ investment, onClose }: {
                   </div>
                 )}
               </div>
-              {tickerSelected && name && <div className="-mt-1.5 text-xs text-dim">{name} · {currency}</div>}
+              {tickerSelected && name && <div className="-mt-1.5 text-xs text-dim">{name}</div>}
+              {!investment ? (
+                <select className={field} value={currency} onChange={e => setCurrency(e.target.value)}>
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                </select>
+              ) : (
+                <div className="-mt-1.5 text-xs text-dim">Валюта: {currency}</div>
+              )}
               <input className={field} placeholder="Количество, напр. 3.5" value={quantity}
                 onChange={e => setQuantity(e.target.value)} inputMode="decimal" />
               <input className={field} placeholder="Вложено, напр. 950,00" value={cost}
