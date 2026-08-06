@@ -17,6 +17,7 @@ async def refresh_prices(s: AsyncSession, provider: QuoteProvider) -> dict:
                 Investment.is_active.is_(True),
                 Investment.kind == "stock",
                 Investment.ticker.is_not(None),
+                Investment.price_source == "auto",
             )
         )
     ).all()
