@@ -106,6 +106,38 @@ async def test_manual_value_change_writes_log(client, session, monkeypatch):
     assert logs[-1].value_minor == 90000
 
 
+async def test_non_stock_nulls_ticker_and_quantity(client, session, monkeypatch):
+    _fake_fx(monkeypatch)
+    r = await client.post("/investments", json={
+        "kind": "other", "name": "Gold", "currency": "USD",
+        "ticker": "XAU", "quantity": "5", "value_minor": 10000,
+    })
+    assert r.status_code == 201
+    body = r.json()
+    assert body["ticker"] is None and body["quantity"] is None
+
+
+async def test_log_skipped_when_fx_unavailable(client, session, monkeypatch):
+    # Курс недоступен → запрос не роняется, но строка истории не пишется.
+    async def boom(amount, currency, on):
+        raise fx.FxUnavailable("НБУ недоступен")
+
+    monkeypatch.setattr(fx, "to_eur_minor", boom)
+
+    r = await client.post("/investments", json={
+        "kind": "cs_cases", "name": "CS cases", "currency": "USD",
+        "cost_minor": 95300, "value_minor": 92729,
+    })
+    assert r.status_code == 201
+    iid = r.json()["id"]
+    assert r.json()["value_minor"] == 92729
+    assert (await session.scalars(select(InvestmentValueLog))).all() == []
+
+    r = await client.patch(f"/investments/{iid}", json={"value_minor": 90000})
+    assert r.status_code == 200 and r.json()["value_minor"] == 90000
+    assert (await session.scalars(select(InvestmentValueLog))).all() == []
+
+
 async def test_stock_requires_ticker_and_quantity(client, session, monkeypatch):
     _fake_fx(monkeypatch)
     r = await client.post("/investments", json={
