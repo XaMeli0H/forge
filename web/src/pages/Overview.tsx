@@ -5,7 +5,6 @@ import CapitalChart from "../components/CapitalChart";
 import { buildEntityOptions } from "../lib/overviewOptions";
 import { kpiForEntity, type KpiTile } from "../lib/overviewKpi";
 import { maskMoney } from "../lib/mask";
-import { formatMinor } from "../lib/money";
 import { pnl } from "../lib/pnl";
 import { investmentIcon } from "../lib/investmentIcon";
 import { useSettings } from "../settings/SettingsContext";
@@ -117,8 +116,8 @@ export default function Overview() {
           ))}
           {kpi.kind === "capital" && kpi.debts && (kpi.debts.lentMinor > 0 || kpi.debts.borrowedMinor > 0) && (
             <div className="flex items-center gap-2 self-center text-xs text-dim">
-              <span className="text-accent">+{formatMinor(kpi.debts.lentMinor, "EUR").slice(1)}</span>
-              <span className="text-neg">−{formatMinor(kpi.debts.borrowedMinor, "EUR").slice(1)}</span>
+              <span className="text-accent">{maskMoney(kpi.debts.lentMinor, "EUR", settings.hideBalance)}</span>
+              <span className="text-neg">{maskMoney(-kpi.debts.borrowedMinor, "EUR", settings.hideBalance)}</span>
             </div>
           )}
         </div>
