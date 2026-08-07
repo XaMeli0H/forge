@@ -2,11 +2,13 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Investment, type PocketT, type Summary } from "../api/client";
 import CapitalChart from "../components/CapitalChart";
+import MonthYearPicker from "../components/MonthYearPicker";
 import { buildEntityOptions } from "../lib/overviewOptions";
 import { kpiForEntity, type KpiTile } from "../lib/overviewKpi";
 import { maskMoney } from "../lib/mask";
 import { pnl } from "../lib/pnl";
 import { investmentIcon } from "../lib/investmentIcon";
+import { currentMonth } from "../lib/monthNav";
 import { useSettings } from "../settings/SettingsContext";
 
 type SeriesPoint = { at: string; value_base_minor: number };
@@ -35,6 +37,7 @@ const PERIODS: { value: string; label: string }[] = [
   { value: "6m", label: "6М" },
   { value: "1y", label: "1Г" },
   { value: "all", label: "Всё" },
+  { value: "month", label: "Месяц" },
 ];
 
 export default function Overview() {
@@ -45,6 +48,7 @@ export default function Overview() {
 
   const [entity, setEntity] = useState("capital");
   const [period, setPeriod] = useState("6m");
+  const [ym, setYm] = useState(() => currentMonth(new Date()));
 
   const options = useMemo(
     () => buildEntityOptions(investments.data, pockets.data),
@@ -59,9 +63,10 @@ export default function Overview() {
     return [...groups.entries()];
   }, [options]);
 
+  const seriesPeriod = period === "month" ? `month:${ym}` : period;
   const series = useQuery({
-    queryKey: ["series", entity, period],
-    queryFn: () => api.get<SeriesPoint[]>(`/series?entity=${entity}&period=${period}`),
+    queryKey: ["series", entity, seriesPeriod],
+    queryFn: () => api.get<SeriesPoint[]>(`/series?entity=${entity}&period=${seriesPeriod}`),
   });
 
   const points = useMemo(() => series.data ?? [], [series.data]);
@@ -92,7 +97,7 @@ export default function Overview() {
         </select>
       </div>
 
-      <div className="mb-4 flex flex-wrap gap-1.5 md:max-w-3xl">
+      <div className="mb-4 flex flex-wrap items-center gap-1.5 md:max-w-3xl">
         {PERIODS.map(p => (
           <button
             key={p.value}
@@ -107,6 +112,7 @@ export default function Overview() {
             {p.label}
           </button>
         ))}
+        {period === "month" && <MonthYearPicker value={ym} onChange={setYm} />}
       </div>
 
       {kpi.tiles.length > 0 && (
