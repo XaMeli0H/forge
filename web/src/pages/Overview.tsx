@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Investment, type PocketT } from "../api/client";
-import { maskMoney } from "../lib/mask";
+import CapitalChart from "../components/CapitalChart";
 import { buildEntityOptions } from "../lib/overviewOptions";
 import { useSettings } from "../settings/SettingsContext";
 
@@ -42,7 +42,6 @@ export default function Overview() {
   });
 
   const points = series.data ?? [];
-  const last = points.length > 0 ? points[points.length - 1] : null;
 
   return (
     <div className="p-4 md:p-6">
@@ -82,17 +81,19 @@ export default function Overview() {
         ))}
       </div>
 
-      <div className="flex min-h-[220px] max-w-3xl flex-col items-center justify-center gap-2 rounded-xl border border-line bg-srf p-4 text-center">
-        <span className="text-sm text-dim">график — след. шаг</span>
-        {series.isLoading && <span className="text-xs text-dim">загрузка…</span>}
-        {series.isError && <span className="text-xs text-neg">ошибка загрузки серии</span>}
-        {!series.isLoading && !series.isError && (
-          <span className="text-xs text-dim">
-            {points.length} точек
-            {last && <> · последняя: {maskMoney(last.value_base_minor, "EUR", settings.hideBalance).replace("+", "")}</>}
-          </span>
-        )}
-      </div>
+      {series.isLoading && (
+        <div className="flex min-h-[220px] max-w-3xl items-center justify-center rounded-xl border border-line bg-srf p-4">
+          <span className="text-xs text-dim">загрузка…</span>
+        </div>
+      )}
+      {series.isError && (
+        <div className="flex min-h-[220px] max-w-3xl items-center justify-center rounded-xl border border-line bg-srf p-4">
+          <span className="text-xs text-neg">ошибка загрузки серии</span>
+        </div>
+      )}
+      {!series.isLoading && !series.isError && (
+        <CapitalChart points={points} hideBalance={settings.hideBalance} />
+      )}
     </div>
   );
 }
