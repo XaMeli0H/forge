@@ -143,3 +143,31 @@ async def test_series_bad_uuid_in_entity_is_4xx(client, session) -> None:
 async def test_series_unknown_period_is_4xx(client, session) -> None:
     r = await client.get("/series?entity=capital&period=nonsense")
     assert 400 <= r.status_code < 500
+
+
+async def test_series_absolute_month(client, session, monkeypatch) -> None:
+    """Task 5.4: period=month:YYYY-MM — точки строго внутри указанного месяца."""
+    import app.routers.series as sr
+    monkeypatch.setattr(sr, "_now", lambda: datetime(2026, 8, 7, tzinfo=timezone.utc))
+
+    a = Account(name="C24", currency="EUR")
+    session.add(a)
+    await session.flush()
+    await _mk_tx(session, a, 100000, date(2026, 7, 5))
+    await session.commit()
+
+    r = await client.get("/series?entity=capital&period=month:2026-07")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body) > 0
+    for point in body:
+        d = date.fromisoformat(point["at"])
+        assert d.year == 2026 and d.month == 7
+    assert body[0]["at"] == "2026-07-01"
+    assert body[-1]["at"] == "2026-07-31"
+    assert body[-1]["value_base_minor"] == 100000
+
+
+async def test_series_absolute_month_bad_format_is_422(client, session) -> None:
+    r = await client.get("/series?entity=capital&period=month:bad")
+    assert r.status_code == 422

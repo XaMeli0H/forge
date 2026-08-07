@@ -214,6 +214,26 @@ async def test_attribute_rejects_foreign_parent(client, session) -> None:
     assert r.status_code == 400
 
 
+async def test_filter_by_absolute_month(client, session) -> None:
+    """Task 5.4: ?month=YYYY-MM фильтрует операции указанного календарного месяца."""
+    acc = await _acc(session)
+    for day, amt in [("2026-06-30", -50), ("2026-07-01", -100), ("2026-07-15", -200), ("2026-08-01", -300)]:
+        await client.post("/transactions", json={
+            "account_id": acc, "amount_minor": amt, "occurred_at": f"{day}T10:00:00Z",
+        })
+
+    r = await client.get("/transactions", params={"month": "2026-07"})
+    assert r.status_code == 200
+    assert [t["amount_minor"] for t in r.json()] == [-200, -100]
+
+    r = await client.get("/transactions")
+    assert r.status_code == 200
+    assert len(r.json()) == 4
+
+    r = await client.get("/transactions", params={"month": "xxxx"})
+    assert r.status_code == 422
+
+
 async def test_attribute_rejects_non_pocket_target(client, session) -> None:
     from app.models import Account, Transaction
     from app.pockets import UNATTRIBUTED, get_or_create

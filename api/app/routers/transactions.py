@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import date, datetime, time, timezone
 from decimal import ROUND_HALF_UP, Decimal
@@ -14,6 +15,28 @@ from app.schemas import AttributeIn, LinkDebtIn, TxIn, TxOut, TxPatch
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
+_MONTH_RE = re.compile(r"^(\d{4})-(\d{2})$")
+
+
+def _next_month(d: date) -> date:
+    return date(d.year + 1, 1, 1) if d.month == 12 else date(d.year, d.month + 1, 1)
+
+
+def _month_range(month: str) -> tuple[datetime, datetime]:
+    """`YYYY-MM` → границы месяца в UTC `[начало, следующее начало)`."""
+    m = _MONTH_RE.match(month)
+    if not m:
+        raise HTTPException(422, f"некорректный month: {month!r}")
+    year, mo = int(m.group(1)), int(m.group(2))
+    try:
+        start = date(year, mo, 1)
+    except ValueError as e:
+        raise HTTPException(422, f"некорректный month: {month!r}") from e
+    return (
+        datetime.combine(start, time.min, timezone.utc),
+        datetime.combine(_next_month(start), time.min, timezone.utc),
+    )
+
 
 @router.get("", response_model=list[TxOut])
 async def list_tx(
@@ -21,8 +44,12 @@ async def list_tx(
     from_: date | None = Query(None, alias="from"),
     to: date | None = None,
     account_id: uuid.UUID | None = None,
+    month: str | None = None,
 ) -> list[Transaction]:
     q = select(Transaction).order_by(Transaction.occurred_at.desc())
+    if month is not None:
+        m_start, m_end = _month_range(month)
+        q = q.where(Transaction.occurred_at >= m_start, Transaction.occurred_at < m_end)
     if from_ is not None:
         q = q.where(Transaction.occurred_at >= datetime.combine(from_, time.min, timezone.utc))
     if to is not None:

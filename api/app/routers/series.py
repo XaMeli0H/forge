@@ -4,6 +4,8 @@
 и НЕ дёргает `fx` — здесь нет курса, который может быть недоступен, поэтому
 503/FxUnavailable тут не нужен (в отличие от `/summary`).
 """
+import calendar
+import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
@@ -16,6 +18,8 @@ from app.db import get_session
 from app.models import InvestmentValueLog, Transaction
 
 router = APIRouter(tags=["series"])
+
+_MONTH_PERIOD_RE = re.compile(r"^month:(\d{4})-(\d{2})$")
 
 
 def _now() -> datetime:  # вынесено для подмены в тестах
@@ -49,6 +53,15 @@ async def _bounds(s: AsyncSession, period: str) -> tuple[date, date, str]:
     if period == "all":
         since = await _earliest_data_date(s) or today
         return since, today, "month"
+    m = _MONTH_PERIOD_RE.match(period)
+    if m:
+        year, month = int(m.group(1)), int(m.group(2))
+        try:
+            since = date(year, month, 1)
+        except ValueError as e:
+            raise HTTPException(422, f"некорректный period: {period!r}") from e
+        until = date(year, month, calendar.monthrange(year, month)[1])
+        return since, until, "day"
     raise HTTPException(422, f"неизвестный period: {period!r}")
 
 
