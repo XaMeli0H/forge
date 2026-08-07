@@ -22,11 +22,13 @@ async def _log_value(s: AsyncSession, inv: Investment) -> None:
         return
     try:
         base, _rate = await fx.to_eur_minor(inv.value_minor, inv.currency, date.today())
+        cost_base, _rate = await fx.to_eur_minor(inv.cost_minor, inv.currency, date.today())
     except fx.FxUnavailable:
         return
     s.add(InvestmentValueLog(
         investment_id=inv.id, at=datetime.now(timezone.utc),
         value_minor=inv.value_minor, cost_minor=inv.cost_minor, value_base_minor=base,
+        cost_base_minor=cost_base,
     ))
 
 

@@ -119,11 +119,13 @@ async def test_manual_value_change_writes_log(client, session, monkeypatch):
     logs = (await session.scalars(select(InvestmentValueLog))).all()
     assert len(logs) == 1
     assert logs[0].value_minor == 92729 and logs[0].value_base_minor == 92729
+    assert logs[0].cost_base_minor == 95300
 
     await client.patch(f"/investments/{iid}", json={"value_minor": 90000})
     logs = (await session.scalars(select(InvestmentValueLog))).all()
     assert len(logs) == 2
     assert logs[-1].value_minor == 90000
+    assert logs[-1].cost_base_minor == 95300
 
 
 async def test_quantity_serialized_as_number(client, session, monkeypatch):

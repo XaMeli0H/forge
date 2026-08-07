@@ -31,7 +31,9 @@ async def test_refresh_updates_stock_and_logs(session, monkeypatch):
     await session.refresh(inv)
     assert inv.unit_price_minor == 20000 and inv.value_minor == 40000  # 2*200
     assert res["updated"] == 1 and res["failed"] == []
-    assert (await session.scalars(select(InvestmentValueLog))).one().value_base_minor == 40000
+    log = (await session.scalars(select(InvestmentValueLog))).one()
+    assert log.value_base_minor == 40000
+    assert log.cost_base_minor == 30000
 
 
 async def test_refresh_reports_failed(session, monkeypatch):
