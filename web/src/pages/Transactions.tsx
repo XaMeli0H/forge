@@ -3,28 +3,18 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type AccountT, type CategoryT, type Tx } from "../api/client";
 import { groupByDay } from "../lib/dates";
 import { formatMinor } from "../lib/money";
+import { currentMonth } from "../lib/monthNav";
 import TransactionRow from "../components/TransactionRow";
 import TxModal from "../components/TxModal";
-
-function monthRange(offset: number) {
-  const now = new Date();
-  const first = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-  const y = first.getFullYear();
-  const m = first.getMonth();
-  const from = `${y}-${String(m + 1).padStart(2, "0")}-01`;
-  const lastDay = new Date(y, m + 1, 0).getDate();
-  const to = `${y}-${String(m + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
-  return { from, to, label: first.toLocaleString("ru", { month: "long" }) };
-}
+import MonthYearPicker from "../components/MonthYearPicker";
 
 export default function Transactions() {
-  const [offset, setOffset] = useState(0);
+  const [ym, setYm] = useState(() => currentMonth(new Date()));
   const [modal, setModal] = useState<Tx | null | "new">(null);
-  const { from, to } = monthRange(offset);
 
   const txs = useQuery({
-    queryKey: ["transactions", from, to],
-    queryFn: () => api.get<Tx[]>(`/transactions?from=${from}&to=${to}`),
+    queryKey: ["transactions", ym],
+    queryFn: () => api.get<Tx[]>(`/transactions?month=${ym}`),
   });
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: () => api.get<AccountT[]>("/accounts") });
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api.get<CategoryT[]>("/categories") });
@@ -35,14 +25,7 @@ export default function Transactions() {
     <div>
       <header className="flex items-center gap-3 border-b border-line px-4 py-3 md:px-6">
         <h1 className="text-base font-semibold">Операции</h1>
-        <div className="flex rounded-lg border border-line bg-srf2 p-0.5 text-xs">
-          {[0, 1, 2].map(o => (
-            <button key={o} onClick={() => setOffset(o)}
-              className={`rounded-md px-2.5 py-1 capitalize ${o === offset ? "bg-srf text-ink" : "text-dim"}`}>
-              {monthRange(o).label}
-            </button>
-          ))}
-        </div>
+        <MonthYearPicker value={ym} onChange={setYm} />
         <button onClick={() => setModal("new")}
           className="ml-auto rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent">+ Добавить</button>
       </header>

@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger, Date, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint,
+    BigInteger, Date, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -75,3 +75,32 @@ class Transaction(Base):
     kind: Mapped[str] = mapped_column(Text, default="regular", server_default="regular")
     debt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("debts.id"), nullable=True)
     is_debt_issue: Mapped[bool] = mapped_column(default=False, server_default="false")
+
+
+class Investment(Base):
+    __tablename__ = "investments"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    kind: Mapped[str] = mapped_column(Text)                       # stock | cs_cases | other
+    name: Mapped[str] = mapped_column(Text)
+    currency: Mapped[str] = mapped_column(String(3))
+    ticker: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    cost_minor: Mapped[int] = mapped_column(BigInteger, default=0)
+    unit_price_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    value_minor: Mapped[int] = mapped_column(BigInteger, default=0)
+    price_source: Mapped[str] = mapped_column(Text, default="manual")   # auto | manual
+    last_priced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    alert_price_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class InvestmentValueLog(Base):
+    __tablename__ = "investment_value_log"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    investment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("investments.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    value_minor: Mapped[int] = mapped_column(BigInteger)
+    cost_minor: Mapped[int] = mapped_column(BigInteger)
+    value_base_minor: Mapped[int] = mapped_column(BigInteger)

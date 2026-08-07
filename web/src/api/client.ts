@@ -14,6 +14,12 @@ export type DebtT = {
   issued_at: string; due_date: string | null; status: string; note: string; repaid_minor: number;
   account_id: string | null; account_name: string | null;
 };
+export type Investment = {
+  id: string; kind: string; name: string; currency: string; ticker: string | null;
+  quantity: number | null; cost_minor: number; unit_price_minor: number | null;
+  value_minor: number; price_source: string; last_priced_at: string | null;
+  alert_price_minor: number | null; is_active: boolean; note: string;
+};
 export type Summary = {
   balance_base_minor: number;
   accounts: { id: string; name: string; currency: string; balance_minor: number; balance_base_minor: number }[];
@@ -23,6 +29,7 @@ export type Summary = {
     lent_open_minor: number; borrowed_open_minor: number; overdue_count: number;
     next_due: { counterparty: string; due_date: string; direction: string } | null;
   };
+  investments: { cost_base_minor: number; value_base_minor: number; count: number };
 };
 export type ImportPreview = {
   rows: { booked: string; amount_minor: number; merchant: string; purpose: string;

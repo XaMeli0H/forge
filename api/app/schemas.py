@@ -1,6 +1,7 @@
 import uuid
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, Field
+from decimal import Decimal
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class AccountOut(BaseModel):
@@ -117,3 +118,61 @@ class LinkDebtIn(BaseModel):
 
 class AttributeIn(BaseModel):
     pocket_id: uuid.UUID
+
+
+class InvestmentIn(BaseModel):
+    kind: str
+    name: str
+    currency: str = "USD"
+    ticker: str | None = None
+    quantity: Decimal | None = None
+    cost_minor: int = 0
+    value_minor: int = 0
+    alert_price_minor: int | None = None
+    note: str = ""
+
+
+class InvestmentPatch(BaseModel):
+    name: str | None = None
+    ticker: str | None = None
+    quantity: Decimal | None = None
+    cost_minor: int | None = None
+    value_minor: int | None = None
+    alert_price_minor: int | None = None
+    is_active: bool | None = None
+    note: str | None = None
+
+
+class CaseImportRow(BaseModel):
+    name: str
+    priceBuy: float
+    quantity: int
+
+
+class CaseImportIn(BaseModel):
+    rows: list[CaseImportRow] = Field(min_length=1)
+    currency: str = "USD"
+
+
+class InvestmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    kind: str
+    name: str
+    currency: str
+    ticker: str | None
+    quantity: Decimal | None
+    cost_minor: int
+    unit_price_minor: int | None
+    value_minor: int
+    price_source: str
+    last_priced_at: datetime | None
+    alert_price_minor: int | None
+    is_active: bool
+    note: str
+
+    @field_serializer("quantity")
+    def _ser_quantity(self, q: Decimal | None) -> float | None:
+        # Pydantic v2 по умолчанию отдаёт Decimal JSON-строкой ("3.5") — фронт
+        # ждёт число (quantity — количество, не деньги; float здесь допустим).
+        return float(q) if q is not None else None

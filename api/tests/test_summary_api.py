@@ -56,7 +56,7 @@ async def test_summary_display_uah(client, session, monkeypatch) -> None:
 
 
 async def test_summary_display_unavailable(client, session) -> None:
-    r = await client.get("/summary?display=USD")  # USD не поддерживается в срезе 1
+    r = await client.get("/summary?display=GBP")  # GBP is unsupported
     assert r.status_code == 503
     assert "курс недоступен" in r.json()["detail"]
 
@@ -104,6 +104,52 @@ async def test_pockets_and_debts_blocks(client, session) -> None:
     assert b["debts"]["lent_open_minor"] == 20000
     assert b["debts"]["overdue_count"] == 1
     assert b["debts"]["next_due"]["counterparty"] == "Макс"
+
+
+async def test_summary_investments_active_usd(client, session, monkeypatch) -> None:
+    import app.routers.summary as sm
+    from app.models import Investment
+
+    async def fake_fx(amount, currency, on):
+        assert currency == "USD"
+        return amount * 2, Decimal("0.5")
+
+    monkeypatch.setattr(sm.fx, "to_eur_minor", fake_fx)
+
+    session.add(Investment(
+        kind="stock", name="Apple", currency="USD", ticker="AAPL",
+        cost_minor=10000, value_minor=15000,
+    ))
+    await session.commit()
+
+    body = (await client.get("/summary")).json()
+    assert body["investments"] == {
+        "cost_base_minor": 20000, "value_base_minor": 30000, "count": 1,
+    }
+
+
+async def test_summary_investments_ignores_inactive(client, session, monkeypatch) -> None:
+    import app.routers.summary as sm
+    from app.models import Investment
+
+    async def fake_fx(amount, currency, on):
+        return amount, Decimal(1)
+
+    monkeypatch.setattr(sm.fx, "to_eur_minor", fake_fx)
+
+    session.add(Investment(
+        kind="stock", name="Apple", currency="USD", ticker="AAPL",
+        cost_minor=10000, value_minor=15000, is_active=False,
+    ))
+    await session.commit()
+
+    body = (await client.get("/summary")).json()
+    assert body["investments"] == {"cost_base_minor": 0, "value_base_minor": 0, "count": 0}
+
+
+async def test_summary_investments_empty(client, session) -> None:
+    body = (await client.get("/summary")).json()
+    assert body["investments"] == {"cost_base_minor": 0, "value_base_minor": 0, "count": 0}
 
 
 async def test_pockets_unattributed_last_when_nonzero(client, session) -> None:
