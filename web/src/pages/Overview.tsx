@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, type Investment, type PocketT, type Summary } from "../api/client";
+import { api, type Investment, type PocketT, type SeriesPoint, type Summary } from "../api/client";
 import CapitalChart from "../components/CapitalChart";
 import MonthYearPicker from "../components/MonthYearPicker";
 import { buildEntityOptions } from "../lib/overviewOptions";
@@ -10,8 +10,6 @@ import { pnl } from "../lib/pnl";
 import { investmentIcon } from "../lib/investmentIcon";
 import { currentMonth } from "../lib/monthNav";
 import { useSettings } from "../settings/SettingsContext";
-
-type SeriesPoint = { at: string; value_base_minor: number };
 
 function KpiTileCard({ tile, hideBalance }: { tile: KpiTile; hideBalance: boolean }) {
   const pnlCls = tile.pnl ? (tile.pnl.abs >= 0 ? "text-accent" : "text-neg") : "";
