@@ -4,6 +4,7 @@ import { api, type Investment, type Summary } from "../api/client";
 import { maskMoney } from "../lib/mask";
 import { pnl } from "../lib/pnl";
 import { needsRefresh } from "../lib/staleness";
+import { alertTriggered } from "../lib/alert";
 import { investmentIcon } from "../lib/investmentIcon";
 import { useSettings } from "../settings/SettingsContext";
 import InvestmentModal from "../components/InvestmentModal";
@@ -25,6 +26,7 @@ function PnlPct({ pct }: { pct: number }) {
 function InvestmentRow({ inv, hideBalance, onClick }: { inv: Investment; hideBalance: boolean; onClick: () => void }) {
   const { pct } = pnl(inv.cost_minor, inv.value_minor);
   const stale = isStale(inv);
+  const alerting = alertTriggered(inv);
   return (
     <button type="button" onClick={onClick}
       className="flex items-center justify-between rounded-xl border border-line bg-srf px-4 py-3 text-left hover:border-accent/40">
@@ -34,6 +36,7 @@ function InvestmentRow({ inv, hideBalance, onClick }: { inv: Investment; hideBal
           {inv.name}
           {inv.ticker && <span className="ml-1 text-xs text-dim">{inv.ticker}</span>}
           {stale && <span className="ml-1 text-xs text-neg" title="цена устарела">⚠</span>}
+          {alerting && <span className="ml-1 text-xs" title="Цена достигла порога">🔔</span>}
         </span>
         <span className="text-xs text-dim">
           {inv.quantity != null && <>{inv.quantity} шт · </>}

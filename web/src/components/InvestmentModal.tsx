@@ -22,6 +22,9 @@ export default function InvestmentModal({ investment, onClose }: {
   const [quantity, setQuantity] = useState(investment?.quantity != null ? String(investment.quantity) : "");
   const [cost, setCost] = useState(investment ? String(investment.cost_minor / 100).replace(".", ",") : "");
   const [value, setValue] = useState(investment ? String(investment.value_minor / 100).replace(".", ",") : "");
+  const [alertPrice, setAlertPrice] = useState(
+    investment?.alert_price_minor != null ? String(investment.alert_price_minor / 100).replace(".", ",") : ""
+  );
   const [err, setErr] = useState("");
   const searchTimer = useRef<number | undefined>(undefined);
 
@@ -57,13 +60,14 @@ export default function InvestmentModal({ investment, onClose }: {
     mutationFn: async () => {
       if (kind === "stock") {
         const qty = quantity.trim().replace(",", ".");
+        const alert_price_minor = alertPrice.trim() ? parseAmountInput(alertPrice) : null;
         if (investment) {
           return api.patch(`/investments/${investment.id}`, {
-            name, ticker: ticker.trim(), quantity: qty, cost_minor: parseAmountInput(cost),
+            name, ticker: ticker.trim(), quantity: qty, cost_minor: parseAmountInput(cost), alert_price_minor,
           });
         }
         return api.post("/investments", {
-          kind, name, currency, ticker: ticker.trim(), quantity: qty, cost_minor: parseAmountInput(cost),
+          kind, name, currency, ticker: ticker.trim(), quantity: qty, cost_minor: parseAmountInput(cost), alert_price_minor,
         });
       }
       if (investment) {
@@ -139,6 +143,8 @@ export default function InvestmentModal({ investment, onClose }: {
                 onChange={e => setQuantity(e.target.value)} inputMode="decimal" />
               <input className={field} placeholder="Вложено, напр. 950,00" value={cost}
                 onChange={e => setCost(e.target.value)} inputMode="decimal" />
+              <input className={field} placeholder="Алерт при цене ≥ (необязательно)" value={alertPrice}
+                onChange={e => setAlertPrice(e.target.value)} inputMode="decimal" />
             </>
           ) : (
             <>

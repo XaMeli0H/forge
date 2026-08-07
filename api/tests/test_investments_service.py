@@ -82,6 +82,47 @@ async def test_refresh_resilient_to_fx_unavailable(session, monkeypatch):
     assert logs[0].investment_id == ok.id and logs[0].value_base_minor == 40000
 
 
+async def test_refresh_triggers_alert_when_price_crosses_threshold(session, monkeypatch):
+    async def fake_fx(amount, cur, on):
+        return amount, Decimal(1)
+
+    monkeypatch.setattr(svc.fx, "to_eur_minor", fake_fx)
+    inv = Investment(
+        kind="stock", name="Apple", currency="USD", ticker="AAPL",
+        quantity=Decimal("1"), cost_minor=15000, price_source="auto",
+        alert_price_minor=20000,
+    )
+    session.add(inv)
+    await session.commit()
+
+    res = await svc.refresh_prices(session, FakeProvider({"AAPL": 20000}))  # цена == порог → срабатывает
+    await session.refresh(inv)
+
+    assert inv.unit_price_minor == 20000
+    assert str(inv.id) in res["alerts"]
+
+
+async def test_refresh_no_alert_when_price_below_threshold(session, monkeypatch):
+    async def fake_fx(amount, cur, on):
+        return amount, Decimal(1)
+
+    monkeypatch.setattr(svc.fx, "to_eur_minor", fake_fx)
+    inv = Investment(
+        kind="stock", name="Apple", currency="USD", ticker="AAPL",
+        quantity=Decimal("1"), cost_minor=15000, price_source="auto",
+        alert_price_minor=20000,
+    )
+    session.add(inv)
+    await session.commit()
+
+    res = await svc.refresh_prices(session, FakeProvider({"AAPL": 19999}))  # ниже порога
+    await session.refresh(inv)
+
+    assert inv.unit_price_minor == 19999
+    assert str(inv.id) not in res["alerts"]
+    assert res["alerts"] == []
+
+
 async def test_refresh_skips_manual(session, monkeypatch):
     monkeypatch.setattr(svc.fx, "to_eur_minor", lambda a, c, o: (a, Decimal(1)))
     inv = Investment(
