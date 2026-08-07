@@ -2,7 +2,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import accounts, categories, debts, imports, investments, pockets, summary, transactions
+from app.routers import (
+    accounts, categories, debts, imports, investments, pockets, series, summary, transactions,
+)
 
 app = FastAPI(title="Forge Finance API")
 app.add_middleware(
@@ -17,6 +19,7 @@ app.include_router(debts.router)
 app.include_router(imports.router)
 app.include_router(investments.router)
 app.include_router(pockets.router)
+app.include_router(series.router)
 app.include_router(summary.router)
 app.include_router(transactions.router)
 
