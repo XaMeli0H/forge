@@ -107,21 +107,29 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
     )).all()
 
     cost_base = value_base = count = 0
-    try:
-        for currency, cost_sum, value_sum, cnt in inv_rows:
+    fx_partial = False
+    for currency, cost_sum, value_sum, cnt in inv_rows:
+        count += cnt
+        try:
             cost_eur, _ = await fx.to_eur_minor(int(cost_sum), currency, today)
             value_eur, _ = await fx.to_eur_minor(int(value_sum), currency, today)
-            cost_base += cost_eur
-            value_base += value_eur
-            count += cnt
-    except fx.FxUnavailable as e:
-        raise HTTPException(503, f"курс недоступен: {e}") from e
+        except fx.FxUnavailable:
+            # НБУ лёг для этой валюты — не роняем весь /summary (грузится на
+            # каждой странице), просто исключаем валюту из EUR-суммы и
+            # сигналим фронту частичный результат. EUR-позиции сюда не
+            # попадают: fx.to_eur_minor для EUR — чистый passthrough без сети.
+            fx_partial = True
+            continue
+        cost_base += cost_eur
+        value_base += value_eur
 
     out["investments"] = {
         "cost_base_minor": int(cost_base),
         "value_base_minor": int(value_base),
         "count": int(count),
     }
+    if fx_partial:
+        out["investments"]["fx_partial"] = True
 
     if display and display != "EUR":
         # Смена отображаемой валюты — по сегодняшнему курсу поверх EUR-агрегатов,
