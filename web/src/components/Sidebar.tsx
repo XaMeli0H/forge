@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { NavLink } from "react-router-dom";
 import { api, type Summary } from "../api/client";
-import { formatMinor } from "../lib/money";
 import { maskMoney } from "../lib/mask";
 import { netTotal } from "../lib/total";
 import { useSettings } from "../settings/SettingsContext";
@@ -41,7 +40,7 @@ export default function Sidebar() {
         </div>
         <div className="mt-1 flex justify-between text-[11px] text-dim">
           <span>этот месяц</span>
-          <span className="text-neg">{data ? formatMinor(spent, "EUR") : "…"}</span>
+          <span className="text-neg">{data ? maskMoney(spent, "EUR", settings.hideBalance) : "…"}</span>
         </div>
         <div className="mt-2 h-1 overflow-hidden rounded bg-[#233029]">
           <div className="h-full bg-accent/70" style={{ width: `${pct}%` }} />
@@ -56,7 +55,7 @@ export default function Sidebar() {
         {data?.debts && (data.debts.lent_open_minor > 0 || data.debts.borrowed_open_minor > 0) && (
           <div className="mt-0.5 flex justify-between text-[11px] text-dim">
             <span>долги {data.debts.overdue_count > 0 && <span className="text-neg">●</span>}</span>
-            <span>+{formatMinor(data.debts.lent_open_minor, "EUR").slice(1)} · −{formatMinor(data.debts.borrowed_open_minor, "EUR").slice(1)}</span></div>)}
+            <span>+{maskMoney(data.debts.lent_open_minor, "EUR", settings.hideBalance).replace("+", "")} · −{maskMoney(data.debts.borrowed_open_minor, "EUR", settings.hideBalance).replace("+", "")}</span></div>)}
       </div>
 
       <nav className="flex flex-col gap-0.5">
