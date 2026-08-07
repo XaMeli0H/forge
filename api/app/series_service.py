@@ -18,7 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import InvestmentValueLog, Transaction
+from app.models import Investment, InvestmentValueLog, Transaction
 
 _STEPS = {"day", "week", "month"}
 
@@ -137,13 +137,15 @@ async def investment_series(
 
 
 async def investments_series(s: AsyncSession, since: date, until: date, step: str) -> list[dict]:
-    """Сумма forward-fill по ВСЕМ позициям (инвестиционная часть капитала).
+    """Сумма forward-fill по АКТИВНЫМ позициям (инвестиционная часть капитала).
 
     Для каждой точки сетки — сумма последних известных `value_base_minor`
-    каждой позиции, у которой есть хотя бы одна запись в логе.
+    каждой активной позиции. Закрытые/проданные позиции (`is_active=False`) не
+    учитываются (Global Constraints), даже если у них есть записи в логе.
+    Позиция без записей лога даёт нулевую серию.
     """
     grid = _date_grid(since, until, step)
-    ids = (await s.scalars(select(InvestmentValueLog.investment_id).distinct())).all()
+    ids = (await s.scalars(select(Investment.id).where(Investment.is_active))).all()
 
     totals = [0] * len(grid)
     for investment_id in ids:

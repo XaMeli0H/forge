@@ -158,3 +158,26 @@ async def test_capital_series_is_accounts_total_plus_investments_pointwise(sessi
         a["value_base_minor"] + i["value_base_minor"] for a, i in zip(accounts, investments)
     ]
     assert [p["value_base_minor"] for p in capital] == [0, 120000, 120000, 180000]
+
+
+async def test_investments_series_ignores_inactive_positions(session) -> None:
+    """Закрытая/проданная позиция (is_active=False) не учитывается в
+    investments_series/capital_series, даже если у неё есть записи в логе
+    (зеркалит test_summary_investments_ignores_inactive из 4.1)."""
+    active = Investment(kind="stock", name="Apple", currency="USD", quantity=Decimal("1"))
+    sold = Investment(
+        kind="stock", name="Sold", currency="USD", quantity=Decimal("1"), is_active=False,
+    )
+    session.add_all([active, sold])
+    await session.flush()
+
+    await _mk_log(session, active, 40000, date(2026, 1, 15))
+    await _mk_log(session, sold, 999999, date(2026, 1, 15))  # заметно ненулевая — не должна попасть
+    await session.commit()
+
+    series = await investments_series(session, date(2026, 1, 1), date(2026, 3, 31), "month")
+    capital = await capital_series(session, date(2026, 1, 1), date(2026, 3, 31), "month")
+
+    # только активная позиция (40000), стоимость проданной игнорируется
+    assert [p["value_base_minor"] for p in series] == [0, 40000, 40000, 40000]
+    assert [p["value_base_minor"] for p in capital] == [0, 40000, 40000, 40000]
