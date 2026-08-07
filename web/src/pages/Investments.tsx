@@ -4,10 +4,10 @@ import { api, type Investment, type Summary } from "../api/client";
 import { maskMoney } from "../lib/mask";
 import { pnl } from "../lib/pnl";
 import { needsRefresh } from "../lib/staleness";
+import { investmentIcon } from "../lib/investmentIcon";
 import { useSettings } from "../settings/SettingsContext";
 import InvestmentModal from "../components/InvestmentModal";
 
-const KIND_ICON: Record<string, string> = { stock: "⬖", cs_cases: "▣", other: "◇" };
 const STALE_MS = 24 * 60 * 60 * 1000;
 const TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -30,7 +30,7 @@ function InvestmentRow({ inv, hideBalance, onClick }: { inv: Investment; hideBal
       className="flex items-center justify-between rounded-xl border border-line bg-srf px-4 py-3 text-left hover:border-accent/40">
       <div className="flex flex-col">
         <span className="text-sm font-medium">
-          <span className="mr-1">{KIND_ICON[inv.kind] ?? "◇"}</span>
+          <span className="mr-1">{investmentIcon(inv.kind)}</span>
           {inv.name}
           {inv.ticker && <span className="ml-1 text-xs text-dim">{inv.ticker}</span>}
           {stale && <span className="ml-1 text-xs text-neg" title="цена устарела">⚠</span>}
