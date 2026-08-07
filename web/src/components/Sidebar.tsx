@@ -11,12 +11,13 @@ const nav = [
   { to: "/transactions", label: "Операции", icon: "⇄" },
   { to: "/accounts", label: "Счета", icon: "▤" },
   { to: "/investments", label: "Инвестиции", icon: "⬖" },
+  { to: "/overview", label: "Обзор", icon: "◫" },
   { to: "/debts", label: "Долги", icon: "⚖" },
   { to: "/import", label: "Импорт C24", icon: "⤓" },
   { to: "/settings", label: "Настройки", icon: "⚙" },
 ];
 const soon = [
-  { label: "Обзор" }, { label: "Задачи" }, { label: "Заметки" },
+  { label: "Задачи" }, { label: "Заметки" },
 ];
 
 export default function Sidebar() {
