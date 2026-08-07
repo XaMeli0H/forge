@@ -1,11 +1,15 @@
-"""Серии накопительного баланса из транзакций (running-sum по датам).
+"""Серии накопительного баланса из транзакций (running-sum по датам) и
+инвест-серии/капитал из лога стоимости позиций (forward-fill).
 
 Баланс на дату D для счёта = сумма `amount_base_minor` всех его транзакций с
 `occurred_at <= конец дня D (UTC)`. Общий по счетам = то же без фильтра по
 account_id (сумма ВСЕХ транзакций). Копилка — это тоже `Account`, поэтому
 для неё используется тот же `account_series` — отдельной функции не нужно.
 
-Инвестиционная часть капитала добавляется отдельным сервисом (задача 5.2).
+У инвестиций истории в транзакциях нет — их стоимость во времени лежит в
+`InvestmentValueLog.value_base_minor`. Между записями держим последнее
+известное значение (forward-fill); до первой записи — 0. Капитал = счёта/
+копилки + инвестиции, БЕЗ долгов.
 """
 import calendar
 import uuid
@@ -14,7 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Transaction
+from app.models import InvestmentValueLog, Transaction
 
 _STEPS = {"day", "week", "month"}
 
@@ -100,3 +104,61 @@ async def account_series(
 async def accounts_total_series(s: AsyncSession, since: date, until: date, step: str) -> list[dict]:
     """Накопительный баланс по ВСЕМ транзакциям (счётная часть капитала)."""
     return await _running_sum_series(s, since, until, step, None)
+
+
+async def investment_series(
+    s: AsyncSession, investment_id: uuid.UUID, since: date, until: date, step: str,
+) -> list[dict]:
+    """Стоимость позиции по сетке дат — forward-fill из InvestmentValueLog.
+
+    В каждой точке сетки — последнее известное `value_base_minor` с
+    `at <= конец_дня(точка)`; до первой записи лога — 0.
+    """
+    grid = _date_grid(since, until, step)
+
+    q = (
+        select(InvestmentValueLog.at, InvestmentValueLog.value_base_minor)
+        .where(InvestmentValueLog.investment_id == investment_id)
+        .order_by(InvestmentValueLog.at)
+    )
+    rows = (await s.execute(q)).all()
+
+    out: list[dict] = []
+    idx = 0
+    n = len(rows)
+    current = 0
+    for point in grid:
+        boundary = _end_of_day(point)
+        while idx < n and rows[idx][0] <= boundary:
+            current = int(rows[idx][1])
+            idx += 1
+        out.append({"at": point, "value_base_minor": current})
+    return out
+
+
+async def investments_series(s: AsyncSession, since: date, until: date, step: str) -> list[dict]:
+    """Сумма forward-fill по ВСЕМ позициям (инвестиционная часть капитала).
+
+    Для каждой точки сетки — сумма последних известных `value_base_minor`
+    каждой позиции, у которой есть хотя бы одна запись в логе.
+    """
+    grid = _date_grid(since, until, step)
+    ids = (await s.scalars(select(InvestmentValueLog.investment_id).distinct())).all()
+
+    totals = [0] * len(grid)
+    for investment_id in ids:
+        per_position = await investment_series(s, investment_id, since, until, step)
+        for i, point in enumerate(per_position):
+            totals[i] += point["value_base_minor"]
+
+    return [{"at": grid[i], "value_base_minor": totals[i]} for i in range(len(grid))]
+
+
+async def capital_series(s: AsyncSession, since: date, until: date, step: str) -> list[dict]:
+    """Капитал = накопительный баланс счетов/копилок + инвестиции (БЕЗ долгов)."""
+    accounts = await accounts_total_series(s, since, until, step)
+    investments = await investments_series(s, since, until, step)
+    return [
+        {"at": a["at"], "value_base_minor": a["value_base_minor"] + i["value_base_minor"]}
+        for a, i in zip(accounts, investments)
+    ]
