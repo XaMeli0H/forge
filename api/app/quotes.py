@@ -4,6 +4,7 @@ from typing import Protocol
 import httpx
 
 from app.config import settings
+from app.obs import timed
 
 
 class QuoteError(Exception):
@@ -55,21 +56,24 @@ class FinnhubProvider:
             Failed symbols are omitted from the result.
         """
         out: dict[str, int] = {}
-        async with httpx.AsyncClient(timeout=10, transport=self._transport) as c:
-            for sym in symbols:
-                try:
-                    r = await c.get(self.URL, params={"symbol": sym, "token": self._key})
-                    r.raise_for_status()
-                    price = r.json().get("c")
-                    if price:
-                        # Convert price to minor units (e.g., cents)
-                        # multiply by 100 and round to nearest integer
-                        out[sym] = int((Decimal(str(price)) * 100).quantize(Decimal(1), ROUND_HALF_UP))
-                except (httpx.HTTPError, ValueError, ArithmeticError):
-                    # Partial success: continue with other symbols.
-                    # ArithmeticError covers decimal.InvalidOperation raised when the
-                    # returned price field is present but not a valid number (e.g. "N/A").
-                    continue
+        with timed("quotes.fetch", symbols=len(symbols)) as ctx:
+            async with httpx.AsyncClient(timeout=10, transport=self._transport) as c:
+                for sym in symbols:
+                    try:
+                        r = await c.get(self.URL, params={"symbol": sym, "token": self._key})
+                        r.raise_for_status()
+                        price = r.json().get("c")
+                        if price:
+                            # Convert price to minor units (e.g., cents)
+                            # multiply by 100 and round to nearest integer
+                            out[sym] = int((Decimal(str(price)) * 100).quantize(Decimal(1), ROUND_HALF_UP))
+                    except (httpx.HTTPError, ValueError, ArithmeticError):
+                        # Partial success: continue with other symbols.
+                        # ArithmeticError covers decimal.InvalidOperation raised when the
+                        # returned price field is present but not a valid number (e.g. "N/A").
+                        continue
+            ctx["success"] = len(out)
+            ctx["failed"] = len(symbols) - len(out)
         return out
 
     async def search(self, q: str) -> list[dict]:

@@ -4,6 +4,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 
+from app.obs import timed
+
 _cache: dict[tuple[str, date], Decimal] = {}
 
 NBU_URL = "https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange"
@@ -38,18 +40,22 @@ async def to_eur_minor(amount_minor: int, currency: str, on: date) -> tuple[int,
         return amount_minor, Decimal(1)
     if currency == "UAH":
         key = (currency, on)
-        if key not in _cache:
-            _cache[key] = await _fetch_uah_per_eur(on)
-        rate = _cache[key]
-        base = (Decimal(amount_minor) / rate).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+        cache_hit = key in _cache
+        with timed("fx.convert", currency=currency, cache_hit=cache_hit):
+            if not cache_hit:
+                _cache[key] = await _fetch_uah_per_eur(on)
+            rate = _cache[key]
+            base = (Decimal(amount_minor) / rate).quantize(Decimal(1), rounding=ROUND_HALF_UP)
         return int(base), rate
     if currency == "USD":
         key = ("USD", on)
-        if key not in _cache:
-            uah_eur = _cache.get(("EURx", on)) or await _fetch_uah_per_eur(on)
-            _cache[("EURx", on)] = uah_eur
-            _cache[key] = uah_eur / await _fetch_uah_per_usd(on)     # USD за EUR
-        rate = _cache[key]
-        base = (Decimal(amount_minor) / rate).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+        cache_hit = key in _cache
+        with timed("fx.convert", currency=currency, cache_hit=cache_hit):
+            if not cache_hit:
+                uah_eur = _cache.get(("EURx", on)) or await _fetch_uah_per_eur(on)
+                _cache[("EURx", on)] = uah_eur
+                _cache[key] = uah_eur / await _fetch_uah_per_usd(on)     # USD за EUR
+            rate = _cache[key]
+            base = (Decimal(amount_minor) / rate).quantize(Decimal(1), rounding=ROUND_HALF_UP)
         return int(base), rate
     raise FxUnavailable(f"валюта {currency} не поддерживается")
