@@ -76,13 +76,18 @@ def _parse_uuid(raw: str) -> uuid.UUID:
 async def series(entity: str, period: str, s: AsyncSession = Depends(get_session)) -> list[dict]:
     since, until, step = await _bounds(s, period)
 
+    # cost_points остаётся None для entity без осмысленного "вложено" (capital/account/pocket) —
+    # там поле cost_base_minor в ответе отсутствует.
+    cost_points: list[dict] | None = None
     if entity == "capital":
         points = await svc.capital_series(s, since, until, step)
     elif entity == "investments":
         points = await svc.investments_series(s, since, until, step)
+        cost_points = await svc.investments_cost_series(s, since, until, step)
     elif entity.startswith("investment:"):
         inv_id = _parse_uuid(entity.removeprefix("investment:"))
         points = await svc.investment_series(s, inv_id, since, until, step)
+        cost_points = await svc.investment_cost_series(s, inv_id, since, until, step)
     elif entity.startswith("account:"):
         acc_id = _parse_uuid(entity.removeprefix("account:"))
         points = await svc.account_series(s, acc_id, since, until, step)
@@ -93,4 +98,15 @@ async def series(entity: str, period: str, s: AsyncSession = Depends(get_session
     else:
         raise HTTPException(422, f"неизвестный entity: {entity!r}")
 
-    return [{"at": p["at"].isoformat(), "value_base_minor": p["value_base_minor"]} for p in points]
+    if cost_points is None:
+        return [{"at": p["at"].isoformat(), "value_base_minor": p["value_base_minor"]} for p in points]
+
+    # points и cost_points посчитаны на одной сетке (те же since/until/step) — склейка по индексу.
+    return [
+        {
+            "at": p["at"].isoformat(),
+            "value_base_minor": p["value_base_minor"],
+            "cost_base_minor": c["cost_base_minor"],
+        }
+        for p, c in zip(points, cost_points)
+    ]

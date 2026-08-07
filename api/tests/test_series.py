@@ -6,7 +6,7 @@ from decimal import Decimal
 from app.models import Account, Investment, InvestmentValueLog, Transaction
 from app.series_service import (
     _date_grid, account_series, accounts_total_series, capital_series,
-    investment_series, investments_series,
+    investment_cost_series, investment_series, investments_cost_series, investments_series,
 )
 
 
@@ -20,13 +20,16 @@ async def _mk(session, acc, amount: int, occurred: date) -> Transaction:
     return t
 
 
-async def _mk_log(session, inv, value_base_minor: int, at: date) -> InvestmentValueLog:
+async def _mk_log(
+    session, inv, value_base_minor: int, at: date, cost_base_minor: int = 0,
+) -> InvestmentValueLog:
     log = InvestmentValueLog(
         investment_id=inv.id,
         at=datetime(at.year, at.month, at.day, 12, 0, tzinfo=timezone.utc),
         value_minor=value_base_minor,
         cost_minor=0,
         value_base_minor=value_base_minor,
+        cost_base_minor=cost_base_minor,
     )
     session.add(log)
     return log
@@ -181,3 +184,52 @@ async def test_investments_series_ignores_inactive_positions(session) -> None:
     # только активная позиция (40000), стоимость проданной игнорируется
     assert [p["value_base_minor"] for p in series] == [0, 40000, 40000, 40000]
     assert [p["value_base_minor"] for p in capital] == [0, 40000, 40000, 40000]
+
+
+# --- investment_cost_series / investments_cost_series (Task 6.2) ----------------------
+
+async def test_investment_cost_series_forward_fill_between_two_log_entries(session) -> None:
+    """Зеркало test_investment_series_forward_fill_between_two_log_entries, но по
+    cost_base_minor (вложенное в EUR) вместо value_base_minor (текущая стоимость)."""
+    inv = Investment(kind="stock", name="Apple", currency="USD", quantity=Decimal("1"))
+    session.add(inv)
+    await session.flush()
+
+    await _mk_log(session, inv, 50000, date(2026, 1, 15), cost_base_minor=40000)
+    await _mk_log(session, inv, 80000, date(2026, 3, 10), cost_base_minor=60000)
+    await session.commit()
+
+    series = await investment_cost_series(session, inv.id, date(2026, 1, 1), date(2026, 3, 31), "month")
+
+    assert [p["at"] for p in series] == [
+        date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 1), date(2026, 3, 31)]
+    # до первой записи — 0; между записями держим последнее известное cost_base_minor
+    assert [p["cost_base_minor"] for p in series] == [0, 40000, 40000, 60000]
+
+
+async def test_investments_cost_series_sums_forward_fill_across_active_positions(session) -> None:
+    """Зеркало test_investments_series_sums_forward_fill_across_positions +
+    test_investments_series_ignores_inactive_positions: сумма по активным позициям,
+    закрытая позиция игнорируется."""
+    aapl = Investment(kind="stock", name="Apple", currency="USD", quantity=Decimal("1"))
+    btc = Investment(kind="other", name="Bitcoin", currency="EUR", quantity=Decimal("1"))
+    sold = Investment(
+        kind="stock", name="Sold", currency="USD", quantity=Decimal("1"), is_active=False,
+    )
+    session.add_all([aapl, btc, sold])
+    await session.flush()
+
+    await _mk_log(session, aapl, 50000, date(2026, 1, 15), cost_base_minor=30000)
+    await _mk_log(session, aapl, 80000, date(2026, 3, 10), cost_base_minor=30000)
+    await _mk_log(session, btc, 20000, date(2026, 2, 5), cost_base_minor=15000)
+    await _mk_log(session, sold, 999999, date(2026, 1, 15), cost_base_minor=999999)  # игнорируется
+    await session.commit()
+
+    series = await investments_cost_series(session, date(2026, 1, 1), date(2026, 3, 31), "month")
+
+    assert [p["at"] for p in series] == [
+        date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 1), date(2026, 3, 31)]
+    # Feb1: aapl cost=30000 (Jan15), btc=0 (запись Feb5 ещё не наступила) -> 30000
+    # Mar1: aapl=30000, btc=15000 (Feb5) -> 45000
+    # Mar31: aapl=30000 (cost не менялся записью Mar10), btc=15000 -> 45000
+    assert [p["cost_base_minor"] for p in series] == [0, 30000, 45000, 45000]
