@@ -45,7 +45,7 @@ def test_load_session_garbage_returns_none() -> None:
 
 def test_load_session_tampered_token_returns_none() -> None:
     token = auth.sign_session("u")
-    tampered = token[:-1] + ("a" if token[-1] != "a" else "b")
+    tampered = ("B" if token[0] != "B" else "C") + token[1:]
     assert auth.load_session(tampered) is None
 
 
