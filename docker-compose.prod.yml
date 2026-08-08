@@ -26,16 +26,23 @@ services:
       APP_PASSWORD_HASH: ${APP_PASSWORD_HASH}
       SESSION_SECRET: ${SESSION_SECRET}
       COOKIE_SECURE: "true"
+    # Прод-uvicorn без --reload (в Dockerfile CMD стоит --reload для dev);
+    # watcher в проде не нужен и лишний overhead/риск. Переопределяем только
+    # здесь, api/Dockerfile не трогаем.
+    command: ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     depends_on:
       db: {condition: service_healthy}
     restart: unless-stopped
 
   # Одноразовая сборка статики фронта в ./web/dist (не поднимается при обычном `up`).
   # Запускается явно: `docker compose -f docker-compose.prod.yml --profile build run --rm webbuild`.
+  # Анонимный том на node_modules (как в dev-compose) — чтобы `npm ci` внутри
+  # linux-контейнера не перезаписал host-овые (macOS) нативные бинарники
+  # (lightningcss и т.п.); web/dist при этом всё равно ложится на host.
   webbuild:
     image: node:22-alpine
     working_dir: /srv/web
-    volumes: ["./web:/srv/web"]
+    volumes: ["./web:/srv/web", "/srv/web/node_modules"]
     command: sh -c "npm ci && npm run build"
     profiles: ["build"]
 
