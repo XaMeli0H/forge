@@ -1,0 +1,25 @@
+{$DOMAIN} {
+	encode gzip
+
+	# Бэкенд-роуты смонтированы без префикса /api (см. api/app/main.py,
+	# роутеры вида APIRouter(prefix="/auth")), а фронт ходит на /api/*
+	# (web/src/api/client.ts: BASE="/api") — как и dev-прокси Vite, которое
+	# делает rewrite и снимает /api. `handle_path` здесь снимает префикс
+	# /api перед проксированием, иначе бэкенд получит /api/auth/login и
+	# ответит 404.
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv/web/dist
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}
