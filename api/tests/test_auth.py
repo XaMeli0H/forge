@@ -18,6 +18,12 @@ def test_hash_and_verify_password() -> None:
     assert auth.verify_password("wrong", hashed) is False
 
 
+def test_verify_password_invalid_hash_returns_false() -> None:
+    # непустой, но невалидный/чужой хеш не должен ронять (UnknownHashError и т.п.)
+    assert auth.verify_password("x", "not-a-real-hash") is False
+    assert auth.verify_password("x", "$2b$12$abc") is False
+
+
 def test_sign_and_load_session() -> None:
     token = auth.sign_session("u")
     assert auth.load_session(token) == "u"
@@ -27,11 +33,24 @@ def test_load_session_garbage_returns_none() -> None:
     assert auth.load_session("garbage") is None
 
 
+def test_load_session_tampered_token_returns_none() -> None:
+    token = auth.sign_session("u")
+    tampered = token[:-1] + ("a" if token[-1] != "a" else "b")
+    assert auth.load_session(tampered) is None
+
+
 async def test_login_wrong_credentials_401(client) -> None:
     r = await client.post("/auth/login", json={"user": "u", "password": "bad"})
     assert r.status_code == 401
 
     r = await client.post("/auth/login", json={"user": "nope", "password": "pw"})
+    assert r.status_code == 401
+
+
+async def test_login_broken_hash_returns_401_not_500(client, monkeypatch) -> None:
+    # кривой/усечённый APP_PASSWORD_HASH → 401, а не 500
+    monkeypatch.setattr(settings, "app_password_hash", "$2b$12$truncated")
+    r = await client.post("/auth/login", json={"user": "u", "password": "pw"})
     assert r.status_code == 401
 
 

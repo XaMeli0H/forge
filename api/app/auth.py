@@ -19,7 +19,11 @@ def hash_password(pwd: str) -> str:
 def verify_password(pwd: str, hashed: str) -> bool:
     if not hashed:
         return False
-    return _pwd_context.verify(pwd, hashed)
+    try:
+        return _pwd_context.verify(pwd, hashed)
+    except ValueError:
+        # невалидный/чужой формат хеша (UnknownHashError и т.п.) → не авторизован
+        return False
 
 
 def _serializer() -> URLSafeTimedSerializer:
