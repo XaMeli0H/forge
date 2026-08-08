@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import (
-    accounts, categories, debts, imports, investments, pockets, series, summary, transactions,
+    accounts, auth, categories, debts, imports, investments, pockets, series, summary, transactions,
 )
 
 app = FastAPI(title="Forge Finance API")
@@ -14,6 +14,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(accounts.router)
+app.include_router(auth.router)
 app.include_router(categories.router)
 app.include_router(debts.router)
 app.include_router(imports.router)
