@@ -1,3 +1,5 @@
+from typing import Protocol
+
 from pydantic_settings import BaseSettings
 
 
@@ -12,3 +14,25 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+class _ProdConfigLike(Protocol):
+    cookie_secure: bool
+    session_secret: str
+    app_password_hash: str
+
+
+def verify_prod_config(settings: _ProdConfigLike) -> None:
+    """Fail-fast, если прод (cookie_secure=True) стартует с небезопасным конфигом.
+
+    Иначе поддельная/дефолтная подпись cookie или пустой пароль дают доступ
+    без реального логина. Чистая функция — вызывается из lifespan в main.py,
+    НЕ на уровне импорта модуля, чтобы не ломать тесты (ASGITransport без
+    lifespan) и не мешать `python -m app.auth hash ...` и т.п.
+    """
+    if settings.cookie_secure and (
+        not settings.session_secret or settings.session_secret == "dev-insecure-change-me"
+    ):
+        raise RuntimeError("В проде SESSION_SECRET должен быть задан (COOKIE_SECURE=true)")
+    if settings.cookie_secure and not settings.app_password_hash:
+        raise RuntimeError("В проде APP_PASSWORD_HASH должен быть задан")

@@ -1,13 +1,35 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth import require_user
-from app.config import settings
+from app.config import settings, verify_prod_config
 from app.routers import (
     accounts, auth, categories, debts, imports, investments, pockets, series, summary, transactions,
 )
 
-app = FastAPI(title="Forge Finance API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Fail-fast: в проде (COOKIE_SECURE=true) не даём стартовать с дефолтным
+    # SESSION_SECRET/пустым APP_PASSWORD_HASH — иначе подделка cookie = доступ
+    # без логина. НЕ на уровне импорта модуля: тесты идут через
+    # httpx.ASGITransport и lifespan не запускают, поэтому их не затрагивает.
+    verify_prod_config(settings)
+    yield
+
+
+app = FastAPI(
+    title="Forge Finance API",
+    lifespan=lifespan,
+    # В проде (cookie_secure=true) отключаем публичные Swagger/ReDoc/OpenAPI —
+    # не палим схему API наружу. В dev остаются дефолтные пути.
+    docs_url=None if settings.cookie_secure else "/docs",
+    redoc_url=None if settings.cookie_secure else "/redoc",
+    openapi_url=None if settings.cookie_secure else "/openapi.json",
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

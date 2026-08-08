@@ -1,7 +1,9 @@
+from types import SimpleNamespace
+
 import pytest
 
 from app import auth
-from app.config import settings
+from app.config import settings, verify_prod_config
 from app.main import app
 
 
@@ -119,3 +121,54 @@ async def test_investments_requires_session(client, _real_auth) -> None:
 async def test_transactions_requires_session(client, _real_auth) -> None:
     r = await client.get("/transactions")
     assert r.status_code == 401
+
+
+# --- verify_prod_config: fail-fast на небезопасный прод-конфиг --------------
+
+
+def _fake_settings(**overrides) -> SimpleNamespace:
+    base = dict(
+        cookie_secure=True,
+        session_secret="a-real-secret",
+        app_password_hash="$argon2id$v=19$...",
+    )
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def test_verify_prod_config_empty_session_secret_raises() -> None:
+    fake = _fake_settings(session_secret="")
+    with pytest.raises(RuntimeError):
+        verify_prod_config(fake)
+
+
+def test_verify_prod_config_default_session_secret_raises() -> None:
+    fake = _fake_settings(session_secret="dev-insecure-change-me")
+    with pytest.raises(RuntimeError):
+        verify_prod_config(fake)
+
+
+def test_verify_prod_config_empty_app_password_hash_raises() -> None:
+    fake = _fake_settings(app_password_hash="")
+    with pytest.raises(RuntimeError):
+        verify_prod_config(fake)
+
+
+def test_verify_prod_config_ok_when_secret_and_hash_set() -> None:
+    fake = _fake_settings()
+    verify_prod_config(fake)  # не должно бросать
+
+
+def test_verify_prod_config_ok_when_not_prod() -> None:
+    fake = SimpleNamespace(
+        cookie_secure=False,
+        session_secret="dev-insecure-change-me",
+        app_password_hash="",
+    )
+    verify_prod_config(fake)  # dev/тесты с дефолтами — не бросает
+
+
+def test_openapi_disabled_when_cookie_secure() -> None:
+    assert app.openapi_url is None
+    assert app.docs_url is None
+    assert app.redoc_url is None

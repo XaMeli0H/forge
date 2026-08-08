@@ -16,6 +16,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://finance:finance@db:5432/finance
       FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
+      COOKIE_SECURE: "false"
     ports: ["8000:8000"]
     volumes: ["./api:/srv/api", "/srv/api/.venv"]
     depends_on:
