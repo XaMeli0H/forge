@@ -18,7 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Investment, InvestmentValueLog, Transaction
+from app.models import Account, Investment, InvestmentValueLog, Transaction
 
 _STEPS = {"day", "week", "month"}
 
@@ -72,6 +72,7 @@ def _date_grid(since: date, until: date, step: str) -> list[date]:
 
 async def _running_sum_series(
     s: AsyncSession, since: date, until: date, step: str, account_id: uuid.UUID | None,
+    *, active_accounts_only: bool = False,
 ) -> list[dict]:
     grid = _date_grid(since, until, step)
 
@@ -79,6 +80,8 @@ async def _running_sum_series(
         Transaction.occurred_at)
     if account_id is not None:
         q = q.where(Transaction.account_id == account_id)
+    if active_accounts_only:
+        q = q.join(Account, Account.id == Transaction.account_id).where(Account.is_active)
     rows = (await s.execute(q)).all()
 
     out: list[dict] = []
@@ -102,8 +105,13 @@ async def account_series(
 
 
 async def accounts_total_series(s: AsyncSession, since: date, until: date, step: str) -> list[dict]:
-    """Накопительный баланс по ВСЕМ транзакциям (счётная часть капитала)."""
-    return await _running_sum_series(s, since, until, step, None)
+    """Накопительный баланс по транзакциям АКТИВНЫХ счетов (счётная часть капитала).
+
+    Архивные счета (Account.is_active=False) исключены — иначе «Капитал» из
+    /series разошёлся бы с balance_base_minor из /summary, который уже
+    фильтрует Account.is_active.
+    """
+    return await _running_sum_series(s, since, until, step, None, active_accounts_only=True)
 
 
 async def investment_series(

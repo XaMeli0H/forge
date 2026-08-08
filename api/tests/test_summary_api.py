@@ -93,8 +93,11 @@ async def test_pockets_and_debts_blocks(client, session) -> None:
     session.add(Transaction(account_id=sp.id, amount_minor=80000, currency="EUR",
                             amount_base_minor=80000, kind="transfer", source="manual",
                             occurred_at=datetime(2026, 7, 1, tzinfo=timezone.utc)))
+    # due_date на 5 дней в прошлом — заведомо < today даже с учётом расхождения
+    # локального дня и UTC-дня (overdue считается по _now().date(), т.е. UTC);
+    # -1 день у границы полуночи мог совпасть с today_UTC и ронять тест (флейк).
     session.add(Debt(direction="lent", counterparty="Макс", amount_minor=20000, currency="EUR",
-                     issued_at=date(2026, 7, 1), due_date=date.today() - timedelta(days=1)))
+                     issued_at=date(2026, 7, 1), due_date=date.today() - timedelta(days=5)))
     await session.commit()
     b = (await client.get("/summary")).json()
     assert b["pockets"]["total_minor"] == 80000

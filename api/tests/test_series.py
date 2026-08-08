@@ -100,6 +100,26 @@ async def test_accounts_total_series_sums_all_accounts(session) -> None:
     assert [p["value_base_minor"] for p in series] == [0, 100000, 120000, 110000]
 
 
+async def test_accounts_total_series_ignores_inactive_accounts(session) -> None:
+    """Архивный счёт (is_active=False) с ненулевым балансом не должен попадать в
+    accounts_total_series — иначе «Капитал» из /series разойдётся с
+    balance_base_minor из /summary (который уже фильтрует Account.is_active)."""
+    active = Account(name="C24", currency="EUR")
+    archived = Account(name="Old", currency="EUR", is_active=False)
+    session.add_all([active, archived])
+    await session.flush()
+
+    await _mk(session, active, 100000, date(2026, 1, 10))
+    await _mk(session, archived, 999999, date(2026, 2, 5))  # заметно ненулевая — не должна попасть
+    await session.commit()
+
+    series = await accounts_total_series(session, date(2026, 1, 1), date(2026, 3, 31), "month")
+
+    assert [p["at"] for p in series] == [
+        date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 1), date(2026, 3, 31)]
+    assert [p["value_base_minor"] for p in series] == [0, 100000, 100000, 100000]
+
+
 # --- investment_series / investments_series / capital_series (Task 5.2) ---------------
 
 async def test_investment_series_forward_fill_between_two_log_entries(session) -> None:
