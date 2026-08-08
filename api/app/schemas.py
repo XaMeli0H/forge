@@ -112,6 +112,11 @@ class AdjustIn(BaseModel):
     actual_balance_minor: int
 
 
+class LoginIn(BaseModel):
+    user: str
+    password: str
+
+
 class LinkDebtIn(BaseModel):
     debt_id: uuid.UUID
 
