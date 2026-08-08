@@ -2,6 +2,7 @@ import pytest
 
 from app import auth
 from app.config import settings
+from app.main import app
 
 
 @pytest.fixture(autouse=True)
@@ -10,6 +11,15 @@ def _test_account(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "app_password_hash", auth.hash_password("pw"))
     monkeypatch.setattr(settings, "cookie_secure", False)
     monkeypatch.setattr(settings, "session_secret", "testsecret")
+
+
+@pytest.fixture
+def _real_auth(client):
+    """Отключает оверрайд `require_user` (обычно включён в фикстуре `client`),
+    чтобы проверять РЕАЛЬНОЕ поведение защиты, а не заглушку."""
+    app.dependency_overrides.pop(auth.require_user, None)
+    yield
+    app.dependency_overrides[auth.require_user] = lambda: "test"
 
 
 def test_hash_and_verify_password() -> None:
@@ -61,7 +71,7 @@ async def test_login_correct_sets_cookie(client) -> None:
     assert "forge_session" in client.cookies
 
 
-async def test_me_requires_session(client) -> None:
+async def test_me_requires_session(client, _real_auth) -> None:
     r = await client.get("/auth/me")
     assert r.status_code == 401
 
@@ -71,7 +81,7 @@ async def test_me_requires_session(client) -> None:
     assert r.json() == {"user": "u"}
 
 
-async def test_logout_clears_session(client) -> None:
+async def test_logout_clears_session(client, _real_auth) -> None:
     await client.post("/auth/login", json={"user": "u", "password": "pw"})
     r = await client.get("/auth/me")
     assert r.status_code == 200
@@ -81,4 +91,31 @@ async def test_logout_clears_session(client) -> None:
     assert r.json() == {"ok": True}
 
     r = await client.get("/auth/me")
+    assert r.status_code == 401
+
+
+# --- защита data-роутов (require_user навешен в main.py) ---------------------
+
+
+async def test_accounts_requires_session_then_ok_after_login(client, _real_auth) -> None:
+    r = await client.get("/accounts")
+    assert r.status_code == 401
+
+    await client.post("/auth/login", json={"user": "u", "password": "pw"})
+    r = await client.get("/accounts")
+    assert r.status_code == 200
+
+
+async def test_summary_requires_session(client, _real_auth) -> None:
+    r = await client.get("/summary")
+    assert r.status_code == 401
+
+
+async def test_investments_requires_session(client, _real_auth) -> None:
+    r = await client.get("/investments")
+    assert r.status_code == 401
+
+
+async def test_transactions_requires_session(client, _real_auth) -> None:
+    r = await client.get("/transactions")
     assert r.status_code == 401

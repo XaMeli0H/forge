@@ -5,6 +5,7 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.auth import require_user
 from app.db import Base, get_session
 from app.main import app
 
@@ -42,6 +43,7 @@ async def session() -> AsyncIterator:
 @pytest.fixture
 async def client(session) -> AsyncIterator[httpx.AsyncClient]:
     app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[require_user] = lambda: "test"
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
         yield c
