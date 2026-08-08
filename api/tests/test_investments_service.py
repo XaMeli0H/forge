@@ -31,7 +31,9 @@ async def test_refresh_updates_stock_and_logs(session, monkeypatch):
     await session.refresh(inv)
     assert inv.unit_price_minor == 20000 and inv.value_minor == 40000  # 2*200
     assert res["updated"] == 1 and res["failed"] == []
-    assert (await session.scalars(select(InvestmentValueLog))).one().value_base_minor == 40000
+    log = (await session.scalars(select(InvestmentValueLog))).one()
+    assert log.value_base_minor == 40000
+    assert log.cost_base_minor == 30000
 
 
 async def test_refresh_reports_failed(session, monkeypatch):
@@ -121,6 +123,27 @@ async def test_refresh_no_alert_when_price_below_threshold(session, monkeypatch)
     assert inv.unit_price_minor == 19999
     assert str(inv.id) not in res["alerts"]
     assert res["alerts"] == []
+
+
+async def test_refresh_skips_position_with_null_quantity(session, monkeypatch):
+    """quantity=None достижим через прямой API/patch (не проходит create-валидацию,
+    но существующая запись может быть проставлена так). refresh_prices не должен
+    падать на int(Decimal(None) * price) — такую позицию просто пропускаем."""
+    monkeypatch.setattr(svc.fx, "to_eur_minor", lambda a, c, o: (a, Decimal(1)))
+    inv = Investment(
+        kind="stock", name="No qty", currency="USD", ticker="NOQ",
+        quantity=None, price_source="auto",
+    )
+    session.add(inv)
+    await session.commit()
+
+    res = await svc.refresh_prices(session, FakeProvider({"NOQ": 12345}))
+    await session.refresh(inv)
+
+    assert inv.unit_price_minor is None
+    assert inv.value_minor == 0
+    assert res["updated"] == 0 and res["failed"] == [] and res["alerts"] == []
+    assert (await session.scalars(select(InvestmentValueLog))).all() == []
 
 
 async def test_refresh_skips_manual(session, monkeypatch):

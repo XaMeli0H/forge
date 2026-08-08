@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api, type Summary } from "../api/client";
-import { formatMinor } from "../lib/money";
 import { maskMoney } from "../lib/mask";
 import { netTotal } from "../lib/total";
 import { pnl } from "../lib/pnl";
@@ -26,7 +25,7 @@ export default function Pult() {
           <div onClick={toggleHideBalance} className="mt-1 cursor-pointer text-2xl font-semibold">
             {data ? maskMoney(netTotal(data), "EUR", settings.hideBalance).replace("+", "") : "…"}
           </div>
-          <div className="mt-1 text-sm text-dim">за месяц: <span className="text-neg">{formatMinor(spent, "EUR")}</span></div>
+          <div className="mt-1 text-sm text-dim">за месяц: <span className="text-neg">{maskMoney(spent, "EUR", settings.hideBalance)}</span></div>
         </div>
 
         <div className="rounded-xl border border-line bg-srf p-4">
@@ -45,9 +44,9 @@ export default function Pult() {
           <div className="text-[10px] uppercase tracking-widest text-dim">Долги</div>
           <div className="mt-1 flex flex-col gap-0.5 text-sm">
             <span className="flex justify-between"><span className="text-dim">тебе</span>
-              <span>{data ? formatMinor(data.debts.lent_open_minor, "EUR").replace("+", "") : "…"}</span></span>
+              <span>{data ? maskMoney(data.debts.lent_open_minor, "EUR", settings.hideBalance).replace("+", "") : "…"}</span></span>
             <span className="flex justify-between"><span className="text-dim">ты</span>
-              <span>{data ? formatMinor(data.debts.borrowed_open_minor, "EUR").replace("+", "") : "…"}</span></span>
+              <span>{data ? maskMoney(data.debts.borrowed_open_minor, "EUR", settings.hideBalance).replace("+", "") : "…"}</span></span>
           </div>
           <div className={`mt-1 text-xs ${data && data.debts.overdue_count > 0 ? "text-neg" : "text-dim"}`}>
             {nextDue ? `${nextDue.counterparty} · до ${nextDue.due_date}` : "нет сроков"}

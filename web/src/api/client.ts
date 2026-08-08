@@ -31,6 +31,7 @@ export type Summary = {
   };
   investments: { cost_base_minor: number; value_base_minor: number; count: number };
 };
+export type SeriesPoint = { at: string; value_base_minor: number; cost_base_minor?: number };
 export type ImportPreview = {
   rows: { booked: string; amount_minor: number; merchant: string; purpose: string;
           c24_category: string | null; category_name: string | null; duplicate: boolean }[];

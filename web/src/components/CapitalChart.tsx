@@ -18,7 +18,7 @@ export default function CapitalChart({ points, hideBalance }: {
   points: ChartPoint[];
   hideBalance: boolean;
 }) {
-  const { line, area, lastX, lastY } = useMemo(() => buildPath(points, W, H, PAD), [points]);
+  const { line, area, costLine, lastX, lastY } = useMemo(() => buildPath(points, W, H, PAD), [points]);
 
   if (points.length === 0) {
     return (
@@ -40,6 +40,23 @@ export default function CapitalChart({ points, hideBalance }: {
         <span className="text-sm font-semibold text-ink">{lastLabel}</span>
       </div>
 
+      {costLine && (
+        <div className="mb-2 flex items-center gap-3 text-[10px] text-dim">
+          <span className="flex items-center gap-1 text-accent">
+            <svg width="12" height="4" aria-hidden="true">
+              <line x1="0" y1="2" x2="12" y2="2" stroke="currentColor" strokeWidth={2} />
+            </svg>
+            стоимость
+          </span>
+          <span className="flex items-center gap-1">
+            <svg width="12" height="4" aria-hidden="true">
+              <line x1="0" y1="2" x2="12" y2="2" stroke="currentColor" strokeWidth={2} strokeDasharray="3 2" />
+            </svg>
+            вложено
+          </span>
+        </div>
+      )}
+
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="h-[160px] w-full"
@@ -60,6 +77,18 @@ export default function CapitalChart({ points, hideBalance }: {
         ))}
 
         {area && <path d={area} className="fill-accent" fillOpacity={0.1} stroke="none" />}
+
+        {costLine && (
+          <path
+            d={costLine}
+            fill="none"
+            className="stroke-dim"
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        )}
 
         {line && (
           <path

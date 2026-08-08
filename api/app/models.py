@@ -104,3 +104,4 @@ class InvestmentValueLog(Base):
     value_minor: Mapped[int] = mapped_column(BigInteger)
     cost_minor: Mapped[int] = mapped_column(BigInteger)
     value_base_minor: Mapped[int] = mapped_column(BigInteger)
+    cost_base_minor: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")

@@ -18,7 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Investment, InvestmentValueLog, Transaction
+from app.models import Account, Investment, InvestmentValueLog, Transaction
 
 _STEPS = {"day", "week", "month"}
 
@@ -72,6 +72,7 @@ def _date_grid(since: date, until: date, step: str) -> list[date]:
 
 async def _running_sum_series(
     s: AsyncSession, since: date, until: date, step: str, account_id: uuid.UUID | None,
+    *, active_accounts_only: bool = False,
 ) -> list[dict]:
     grid = _date_grid(since, until, step)
 
@@ -79,6 +80,8 @@ async def _running_sum_series(
         Transaction.occurred_at)
     if account_id is not None:
         q = q.where(Transaction.account_id == account_id)
+    if active_accounts_only:
+        q = q.join(Account, Account.id == Transaction.account_id).where(Account.is_active)
     rows = (await s.execute(q)).all()
 
     out: list[dict] = []
@@ -102,8 +105,13 @@ async def account_series(
 
 
 async def accounts_total_series(s: AsyncSession, since: date, until: date, step: str) -> list[dict]:
-    """Накопительный баланс по ВСЕМ транзакциям (счётная часть капитала)."""
-    return await _running_sum_series(s, since, until, step, None)
+    """Накопительный баланс по транзакциям АКТИВНЫХ счетов (счётная часть капитала).
+
+    Архивные счета (Account.is_active=False) исключены — иначе «Капитал» из
+    /series разошёлся бы с balance_base_minor из /summary, который уже
+    фильтрует Account.is_active.
+    """
+    return await _running_sum_series(s, since, until, step, None, active_accounts_only=True)
 
 
 async def investment_series(
@@ -154,6 +162,55 @@ async def investments_series(s: AsyncSession, since: date, until: date, step: st
             totals[i] += point["value_base_minor"]
 
     return [{"at": grid[i], "value_base_minor": totals[i]} for i in range(len(grid))]
+
+
+async def investment_cost_series(
+    s: AsyncSession, investment_id: uuid.UUID, since: date, until: date, step: str,
+) -> list[dict]:
+    """Вложенная стоимость (cost) позиции по сетке дат — forward-fill из InvestmentValueLog.
+
+    Зеркало `investment_series`, но по `cost_base_minor` вместо `value_base_minor`:
+    в каждой точке сетки — последнее известное `cost_base_minor` с
+    `at <= конец_дня(точка)`; до первой записи лога — 0.
+    """
+    grid = _date_grid(since, until, step)
+
+    q = (
+        select(InvestmentValueLog.at, InvestmentValueLog.cost_base_minor)
+        .where(InvestmentValueLog.investment_id == investment_id)
+        .order_by(InvestmentValueLog.at)
+    )
+    rows = (await s.execute(q)).all()
+
+    out: list[dict] = []
+    idx = 0
+    n = len(rows)
+    current = 0
+    for point in grid:
+        boundary = _end_of_day(point)
+        while idx < n and rows[idx][0] <= boundary:
+            current = int(rows[idx][1])
+            idx += 1
+        out.append({"at": point, "cost_base_minor": current})
+    return out
+
+
+async def investments_cost_series(s: AsyncSession, since: date, until: date, step: str) -> list[dict]:
+    """Сумма forward-fill `cost_base_minor` по АКТИВНЫМ позициям — зеркало `investments_series`.
+
+    Закрытые/проданные позиции (`is_active=False`) не учитываются, как и в
+    `investments_series` (Global Constraints).
+    """
+    grid = _date_grid(since, until, step)
+    ids = (await s.scalars(select(Investment.id).where(Investment.is_active))).all()
+
+    totals = [0] * len(grid)
+    for investment_id in ids:
+        per_position = await investment_cost_series(s, investment_id, since, until, step)
+        for i, point in enumerate(per_position):
+            totals[i] += point["cost_base_minor"]
+
+    return [{"at": grid[i], "cost_base_minor": totals[i]} for i in range(len(grid))]
 
 
 async def capital_series(s: AsyncSession, since: date, until: date, step: str) -> list[dict]:

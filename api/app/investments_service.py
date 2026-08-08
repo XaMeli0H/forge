@@ -19,6 +19,7 @@ async def refresh_prices(s: AsyncSession, provider: QuoteProvider) -> dict:
                     Investment.is_active.is_(True),
                     Investment.kind == "stock",
                     Investment.ticker.is_not(None),
+                    Investment.quantity.is_not(None),
                     Investment.price_source == "auto",
                 )
             )
@@ -48,6 +49,7 @@ async def refresh_prices(s: AsyncSession, provider: QuoteProvider) -> dict:
 
             try:
                 value_base_minor, _rate = await fx.to_eur_minor(inv.value_minor, inv.currency, date.today())
+                cost_base_minor, _rate = await fx.to_eur_minor(inv.cost_minor, inv.currency, date.today())
             except fx.FxUnavailable:
                 continue
 
@@ -58,6 +60,7 @@ async def refresh_prices(s: AsyncSession, provider: QuoteProvider) -> dict:
                     value_minor=inv.value_minor,
                     cost_minor=inv.cost_minor,
                     value_base_minor=value_base_minor,
+                    cost_base_minor=cost_base_minor,
                 )
             )
 

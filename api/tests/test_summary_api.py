@@ -93,8 +93,11 @@ async def test_pockets_and_debts_blocks(client, session) -> None:
     session.add(Transaction(account_id=sp.id, amount_minor=80000, currency="EUR",
                             amount_base_minor=80000, kind="transfer", source="manual",
                             occurred_at=datetime(2026, 7, 1, tzinfo=timezone.utc)))
+    # due_date на 5 дней в прошлом — заведомо < today даже с учётом расхождения
+    # локального дня и UTC-дня (overdue считается по _now().date(), т.е. UTC);
+    # -1 день у границы полуночи мог совпасть с today_UTC и ронять тест (флейк).
     session.add(Debt(direction="lent", counterparty="Макс", amount_minor=20000, currency="EUR",
-                     issued_at=date(2026, 7, 1), due_date=date.today() - timedelta(days=1)))
+                     issued_at=date(2026, 7, 1), due_date=date.today() - timedelta(days=5)))
     await session.commit()
     b = (await client.get("/summary")).json()
     assert b["pockets"]["total_minor"] == 80000
@@ -150,6 +153,56 @@ async def test_summary_investments_ignores_inactive(client, session, monkeypatch
 async def test_summary_investments_empty(client, session) -> None:
     body = (await client.get("/summary")).json()
     assert body["investments"] == {"cost_base_minor": 0, "value_base_minor": 0, "count": 0}
+
+
+async def test_summary_investments_fx_unavailable_partial(client, session, monkeypatch) -> None:
+    """НБУ лёг для USD (не-EUR валюта) — /summary не падает в 503, отдаёт
+    частичный результат: EUR-позиция посчитана, USD пропущена, count — по
+    всем активным позициям, есть флаг fx_partial."""
+    import app.routers.summary as sm
+    from app import fx
+    from app.models import Investment
+
+    async def fake_fx(amount, currency, on):
+        if currency == "EUR":
+            return amount, Decimal(1)
+        raise fx.FxUnavailable("НБУ недоступен")
+
+    monkeypatch.setattr(sm.fx, "to_eur_minor", fake_fx)
+
+    session.add_all([
+        Investment(kind="stock", name="Apple", currency="USD", ticker="AAPL",
+                   cost_minor=10000, value_minor=15000),
+        Investment(kind="stock", name="SAP", currency="EUR", ticker="SAP",
+                   cost_minor=5000, value_minor=6000),
+    ])
+    await session.commit()
+
+    r = await client.get("/summary")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["investments"]["fx_partial"] is True
+    # только EUR-позиция учтена в сумме — USD пропущена, а не уронила запрос
+    assert body["investments"]["cost_base_minor"] == 5000
+    assert body["investments"]["value_base_minor"] == 6000
+    # count — по всем активным позициям, включая не-сконвертированную USD
+    assert body["investments"]["count"] == 2
+
+
+async def test_summary_investments_no_fx_partial_when_all_eur(client, session) -> None:
+    """Все позиции в EUR (или fx всегда успешен) — флага fx_partial нет,
+    поведение как раньше."""
+    from app.models import Investment
+
+    session.add(Investment(kind="stock", name="SAP", currency="EUR", ticker="SAP",
+                            cost_minor=5000, value_minor=6000))
+    await session.commit()
+
+    body = (await client.get("/summary")).json()
+    assert "fx_partial" not in body["investments"]
+    assert body["investments"] == {
+        "cost_base_minor": 5000, "value_base_minor": 6000, "count": 1,
+    }
 
 
 async def test_pockets_unattributed_last_when_nonzero(client, session) -> None:
