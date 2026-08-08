@@ -1,3 +1,5 @@
+import { Unauthorized } from "../lib/auth";
+
 export type AccountT = {
   id: string; name: string; currency: string; kind: string; is_active: boolean;
   parent_account_id: string | null; target_minor: number | null;
@@ -41,13 +43,14 @@ export type ImportPreview = {
 const BASE = "/api";
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: {} };
+  const init: RequestInit = { method, headers: {}, credentials: "include" };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     init.headers = { "Content-Type": "application/json" };
     init.body = JSON.stringify(body);
   }
   const r = await fetch(BASE + path, init);
+  if (r.status === 401) throw new Unauthorized((await r.text()) || r.statusText);
   if (!r.ok) throw new Error((await r.text()) || r.statusText);
   return r.status === 204 ? (undefined as T) : r.json();
 }

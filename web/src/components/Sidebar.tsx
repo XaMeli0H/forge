@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { NavLink } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { NavLink, useNavigate } from "react-router-dom";
 import { api, type Summary } from "../api/client";
 import { maskMoney } from "../lib/mask";
 import { netTotal } from "../lib/total";
@@ -22,6 +22,15 @@ const soon = [
 export default function Sidebar() {
   const { data } = useQuery({ queryKey: ["summary"], queryFn: () => api.get<Summary>("/summary") });
   const { settings, toggleHideBalance } = useSettings();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const logout = useMutation({
+    mutationFn: () => api.post("/auth/logout"),
+    onSuccess: () => {
+      qc.clear();
+      navigate("/login");
+    },
+  });
   const spent = data?.month.spent_base_minor ?? 0;
   const prev = data?.month.prev_spent_base_minor ?? 0;
   const pct = prev ? Math.min(100, Math.round((spent / prev) * 100)) : 0;
@@ -78,6 +87,10 @@ export default function Sidebar() {
       <div className="mt-auto flex items-center gap-2 border-t border-line pt-3 px-1">
         <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-dim text-xs text-accent">Р</span>
         <span className="text-sm">Руслан</span>
+        <button
+          onClick={() => logout.mutate()} disabled={logout.isPending}
+          className="ml-auto text-xs text-dim hover:text-neg disabled:opacity-50"
+        >Выйти</button>
       </div>
     </aside>
   );
