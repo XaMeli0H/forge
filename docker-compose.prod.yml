@@ -19,12 +19,12 @@ services:
 
   api:
     build: ./api
+    # Секреты из .env ЛИТЕРАЛОМ (env_file), не через ${...}-интерполяцию:
+    # argon2-хеш содержит '$', который compose иначе раскрыл бы и сломал хеш.
+    env_file: [.env]
     environment:
-      DATABASE_URL: ${DATABASE_URL}
-      FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
-      APP_USER: ${APP_USER}
-      APP_PASSWORD_HASH: ${APP_PASSWORD_HASH}
-      SESSION_SECRET: ${SESSION_SECRET}
+      # Форсим независимо от .env: БД — сервис db в compose-сети; secure-cookie в проде.
+      DATABASE_URL: postgresql+asyncpg://finance:finance@db:5432/finance
       COOKIE_SECURE: "true"
     # Прод-uvicorn без --reload (в Dockerfile CMD стоит --reload для dev);
     # watcher в проде не нужен и лишний overhead/риск. Переопределяем только
