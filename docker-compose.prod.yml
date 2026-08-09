@@ -19,8 +19,9 @@ services:
 
   api:
     build: ./api
-    # Секреты из .env ЛИТЕРАЛОМ (env_file), не через ${...}-интерполяцию:
-    # argon2-хеш содержит '$', который compose иначе раскрыл бы и сломал хеш.
+    # Секреты берём из .env (env_file). ВАЖНО: этот Compose интерполирует значения
+    # и в env_file, поэтому '$' в argon2-хеше APP_PASSWORD_HASH ДОЛЖЕН быть
+    # экранирован как '$$' в .env (иначе хеш побьётся -> логин 401). См. .env.example.
     env_file: [.env]
     environment:
       # Форсим независимо от .env: БД — сервис db в compose-сети; secure-cookie в проде.
