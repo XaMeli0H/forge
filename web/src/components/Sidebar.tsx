@@ -1,19 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NavLink, useNavigate } from "react-router-dom";
 import { api, type Summary } from "../api/client";
+import { AppIcon, type AppIconName } from "./AppIcon";
 import { maskMoney } from "../lib/mask";
 import { netTotal } from "../lib/total";
 import { useSettings } from "../settings/SettingsContext";
 
-const nav = [
-  { to: "/", label: "Пульт", icon: "▦" },
-  { to: "/transactions", label: "Операции", icon: "⇄" },
-  { to: "/accounts", label: "Счета", icon: "▤" },
-  { to: "/investments", label: "Инвестиции", icon: "⬖" },
-  { to: "/overview", label: "Обзор", icon: "◫" },
-  { to: "/debts", label: "Долги", icon: "⚖" },
-  { to: "/import", label: "Импорт C24", icon: "⤓" },
-  { to: "/settings", label: "Настройки", icon: "⚙" },
+const nav: { to: string; label: string; icon: AppIconName }[] = [
+  { to: "/", label: "Пульт", icon: "home" },
+  { to: "/transactions", label: "Операции", icon: "transfer" },
+  { to: "/accounts", label: "Счета", icon: "wallet" },
+  { to: "/investments", label: "Инвестиции", icon: "trend" },
+  { to: "/overview", label: "Обзор", icon: "chart" },
+  { to: "/debts", label: "Долги", icon: "scale" },
+  { to: "/import", label: "Импорт C24", icon: "import" },
+  { to: "/settings", label: "Настройки", icon: "settings" },
 ];
 const soon = [
   { label: "Задачи" }, { label: "Заметки" },
@@ -72,7 +73,7 @@ export default function Sidebar() {
           <NavLink key={n.to} to={n.to} end={n.to === "/"}
             className={({ isActive }) =>
               `flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm ${isActive ? "bg-srf2 text-ink" : "text-dim hover:text-ink"}`}>
-            <span className="w-4 text-center text-accent/80">{n.icon}</span>{n.label}
+            <AppIcon name={n.icon} className="size-4 text-accent/80" />{n.label}
           </NavLink>
         ))}
       </nav>
