@@ -15,6 +15,7 @@ CSV_MOVES = HEADER + (
     'Sparen,13.07.2026,,"-192,11 €",Sparen,,,,Einkommensverteiler,096,C24 Smartkonto,,,\n'
 )
 CSV_UNCERTAIN = HEADER + 'Kartenzahlung,31.07.2026,,"-9,00 €",Kiosk Hugo,,,,,096,C24 Smartkonto,,,\n'
+CSV_PERSON = HEADER + 'SEPA-Überweisung,20.07.2026,,"-27,50 €",Roman Antsupov,,,,,096,C24 Smartkonto,Lebensmittel,,\n'
 
 
 async def _seed_c24(session) -> Account:
@@ -62,7 +63,7 @@ async def test_uncertain_flag_and_learning(client, session):
     pv = await client.post(f"/imports/c24/preview?account_id={acc.id}", files=_file(CSV_UNCERTAIN))
     assert pv.json()["rows"][0]["needs_category"] is True
 
-    overrides = json.dumps([{"merchant": "Kiosk Hugo", "category_id": str(cat.id)}])
+    overrides = json.dumps([{"merchant": "Kiosk Hugo", "category_id": str(cat.id), "learn": True}])
     r = await client.post(f"/imports/c24/commit?account_id={acc.id}",
                           files=_file(CSV_UNCERTAIN), data={"overrides": overrides})
     assert r.status_code == 200
@@ -73,3 +74,14 @@ async def test_uncertain_flag_and_learning(client, session):
     pv2 = await client.post(f"/imports/c24/preview?account_id={acc.id}", files=_file(CSV_UNCERTAIN))
     assert pv2.json()["rows"][0]["needs_category"] is False
     assert pv2.json()["rows"][0]["category_name"] == "Развлечения"
+
+
+async def test_person_transfer_always_asks(client, session):
+    acc = await _seed_c24(session)
+    cat = Category(name="Продукты", c24_names=["Lebensmittel"])
+    session.add(cat)
+    await session.commit()
+    pv = await client.post(f"/imports/c24/preview?account_id={acc.id}", files=_file(CSV_PERSON))
+    row = pv.json()["rows"][0]
+    assert row["ask_always"] is True
+    assert row["needs_category"] is True   # даже при наличии маппинга C24 — спрашиваем каждый раз

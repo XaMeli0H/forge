@@ -37,7 +37,7 @@ export type SeriesPoint = { at: string; value_base_minor: number; cost_base_mino
 export type ImportPreview = {
   rows: { booked: string; amount_minor: number; merchant: string; purpose: string;
           c24_category: string | null; category_id: string | null; category_name: string | null;
-          needs_category: boolean; duplicate: boolean }[];
+          needs_category: boolean; ask_always: boolean; external_id: string | null; duplicate: boolean }[];
   total: number; duplicates: number; needs_category: number; unmapped: string[];
 };
 

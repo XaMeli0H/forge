@@ -36,11 +36,12 @@ async def _prepare(account_id: uuid.UUID, file: UploadFile, s: AsyncSession):
     return acc, rows, cat_by_c24, other, merchant_rules
 
 
-def _resolve(row: C24Row, cat_by_c24, merchant_rules, other):
-    """Гибрид: категория C24 → правило по получателю → «Прочее» (needs=True).
+def _resolve(row: C24Row, cat_by_c24, merchant_rules):
+    """Перевод физлицу → всегда спрашиваем; иначе merchant → категория C24 → «уточнить».
     Возвращает (category | None, needs_category: bool)."""
-    cat, needs = c24_rules.resolve_category(row.c24_category, row.merchant, cat_by_c24, merchant_rules)
-    return (cat or other), needs
+    if c24_rules.always_ask(row.raw.get("Transaktionstyp", ""), row.amount_minor):
+        return None, True
+    return c24_rules.resolve_category(row.c24_category, row.merchant, cat_by_c24, merchant_rules)
 
 
 def _kontoname(row: C24Row) -> str:
@@ -70,8 +71,7 @@ def _fp(target_id: uuid.UUID, row: C24Row) -> str:
 
 def _occurred_at(row: C24Row) -> datetime:
     """Реальный C24-экспорт несёт время покупки по карте (Karteneinsatz) — используем
-    его, когда есть (отчёты §4 идут по occurred_at). Иначе (переводы, зачисления,
-    комиссии — ~31% строк) откатываемся на дату проводки в полдень UTC."""
+    его, когда есть. Иначе (переводы, зачисления, комиссии) — дата проводки в полдень UTC."""
     if row.occurred is not None:
         return row.occurred.replace(tzinfo=timezone.utc)
     return datetime.combine(row.booked, time(12, 0), timezone.utc)
@@ -116,8 +116,6 @@ async def preview(account_id: uuid.UUID, file: UploadFile, s: AsyncSession = Dep
             Account.kind == "pocket", Account.parent_account_id == acc.id,
             Account.name.in_(pocket_names)))
         pockets_by_name = {p.name: p for p in found}
-    # (row, имя копилки-цели | None, fp | None): пока копилка не создана, fp не
-    # посчитать — но и дубликатов на несуществующей копилке быть не может.
     routed: list[tuple[C24Row, str | None, str | None]] = []
     for row in rows:
         kn = _kontoname(row)
@@ -132,8 +130,9 @@ async def preview(account_id: uuid.UUID, file: UploadFile, s: AsyncSession = Dep
         Transaction.account_id.in_(target_ids), Transaction.external_id.in_(fps)))) if fps else set()
     out, unmapped = [], set()
     for row, pocket, fp in routed:
-        cat, needs = _resolve(row, cat_by_c24, merchant_rules, other)
-        if needs and row.c24_category:
+        cat, needs = _resolve(row, cat_by_c24, merchant_rules)
+        ask = c24_rules.always_ask(row.raw.get("Transaktionstyp", ""), row.amount_minor)
+        if needs and not ask and row.c24_category:
             unmapped.add(row.c24_category)
         out.append({
             "booked": row.booked.isoformat(), "amount_minor": row.amount_minor,
@@ -142,9 +141,11 @@ async def preview(account_id: uuid.UUID, file: UploadFile, s: AsyncSession = Dep
             "category_id": str(cat.id) if cat else None,
             "category_name": cat.name if cat else None,
             "needs_category": needs,
+            "ask_always": ask,
+            "external_id": fp,
             "duplicate": fp is not None and fp in existing,
             "kind": _kind(row),
-            "pocket": pocket,  # где ЛЯЖЕТ строка: имя копилки или null (основной счёт)
+            "pocket": pocket,
         })
     return {"rows": out, "total": len(out),
             "duplicates": sum(r["duplicate"] for r in out),
@@ -152,25 +153,24 @@ async def preview(account_id: uuid.UUID, file: UploadFile, s: AsyncSession = Dep
             "unmapped": sorted(unmapped)}
 
 
-async def _learn(overrides_json: str, cat_by_c24: dict, merchant_rules: dict, s: AsyncSession) -> None:
-    """Применить пользовательские назначения категорий: дописать c24_names и merchant_rule.
-    Мутирует cat_by_c24/merchant_rules, чтобы последующий резолв использовал свежие правила."""
+async def _apply_overrides(overrides_json: str, merchant_rules: dict, s: AsyncSession) -> dict:
+    """Применяет пользовательские категории. Возвращает {external_id: category_id} для этой
+    заливки; и запоминает правило по получателю (merchant_rule) для строк с learn=true
+    (переводы физлицам приходят с learn=false — их не запоминаем)."""
+    by_extid: dict[str, uuid.UUID] = {}
     for ov in json.loads(overrides_json or "[]"):
         try:
             cat_id = uuid.UUID(ov["category_id"])
         except (KeyError, ValueError, TypeError):
             continue
-        cat = await s.get(Category, cat_id)
-        if not cat:
-            continue
-        c24c = ov.get("c24_category")
-        if c24c:
-            if c24c.lower() not in [n.lower() for n in cat.c24_names]:
-                cat.c24_names = [*cat.c24_names, c24c]
-            cat_by_c24[c24c.lower()] = cat
-        merch = ov.get("merchant")
-        if merch:
-            mn = c24_rules.norm_merchant(merch)
+        extid = ov.get("external_id")
+        if extid:
+            by_extid[extid] = cat_id
+        if ov.get("learn") and ov.get("merchant"):
+            cat = await s.get(Category, cat_id)
+            if not cat:
+                continue
+            mn = c24_rules.norm_merchant(ov["merchant"])
             existing = (await s.scalars(
                 select(MerchantRule).where(MerchantRule.merchant_norm == mn))).first()
             if existing:
@@ -179,13 +179,14 @@ async def _learn(overrides_json: str, cat_by_c24: dict, merchant_rules: dict, s:
                 s.add(MerchantRule(merchant_norm=mn, category_id=cat_id))
             merchant_rules[mn] = cat
     await s.flush()
+    return by_extid
 
 
 @router.post("/commit")
 async def commit(account_id: uuid.UUID, file: UploadFile,
                  overrides: str = Form("[]"), s: AsyncSession = Depends(get_session)):
     acc, rows, cat_by_c24, other, merchant_rules = await _prepare(account_id, file, s)
-    await _learn(overrides, cat_by_c24, merchant_rules, s)
+    override_by_extid = await _apply_overrides(overrides, merchant_rules, s)
 
     main = _main_kontoname(rows)
     pocket_names = sorted({_kontoname(r) for r in rows} - {main, ""})
@@ -194,8 +195,13 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
     for row in rows:
         kn = _kontoname(row)
         target = acc if (kn == main or not kn) else pockets_by_name[kn]
-        cat, _ = _resolve(row, cat_by_c24, merchant_rules, other)
-        values.append(_tx_values(target, row, _fp(target.id, row), cat))
+        fp = _fp(target.id, row)
+        if fp in override_by_extid:
+            cat = await s.get(Category, override_by_extid[fp]) or other
+        else:
+            cat, _ = _resolve(row, cat_by_c24, merchant_rules)
+            cat = cat or other
+        values.append(_tx_values(target, row, fp, cat))
 
     # Снятие в банкомате → парная запись на счёте «Наличные» (иначе деньги «исчезнут»).
     cash_values = []

@@ -24,7 +24,7 @@ export default function ImportC24() {
   const [accountId, setAccountId] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [catChoice, setCatChoice] = useState<Record<string, string>>({});  // merchant → category_id
+  const [catChoice, setCatChoice] = useState<Record<string, string>>({});  // external_id → category_id
   const [result, setResult] = useState("");
   const [err, setErr] = useState("");
   const accId = accountId || accounts.data?.find(a => a.name === "C24")?.id || "";
@@ -40,11 +40,13 @@ export default function ImportC24() {
     mutationFn: () => {
       const fd = new FormData();
       fd.append("file", file!);
-      const seen = new Set<string>();
-      const overrides = (preview?.rows ?? [])
-        .filter(r => r.needs_category && catChoice[r.merchant])
-        .filter(r => (seen.has(r.merchant) ? false : (seen.add(r.merchant), true)))
-        .map(r => ({ merchant: r.merchant, c24_category: r.c24_category ?? undefined, category_id: catChoice[r.merchant] }));
+      const rowByExtid = new Map((preview?.rows ?? []).map(r => [r.external_id ?? "", r]));
+      const overrides = Object.entries(catChoice)
+        .filter(([extid, catId]) => extid && catId)
+        .map(([extid, catId]) => {
+          const r = rowByExtid.get(extid);
+          return { external_id: extid, category_id: catId, merchant: r?.merchant, learn: !r?.ask_always };
+        });
       fd.append("overrides", JSON.stringify(overrides));
       return api.post<{ inserted: number; skipped: number }>(`/imports/c24/commit?account_id=${accId}`, fd);
     },
@@ -97,16 +99,13 @@ export default function ImportC24() {
                 <span className={`shrink-0 font-semibold ${r.amount_minor < 0 ? "text-neg" : "text-accent"}`}>
                   {formatMinor(r.amount_minor, currency)}
                 </span>
-                {r.needs_category ? (
-                  <select className="w-full rounded-lg border border-accent/40 bg-srf2 px-2 py-1.5 text-xs sm:w-40"
-                    value={catChoice[r.merchant] ?? ""}
-                    onChange={e => setCatChoice(c => ({ ...c, [r.merchant]: e.target.value }))}>
-                    <option value="">категория?</option>
-                    {categories.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                ) : (
-                  <span className="hidden w-28 shrink-0 truncate text-xs text-dim sm:block">{r.category_name}</span>
-                )}
+                <select
+                  className={`w-full rounded-lg bg-srf2 px-2 py-1.5 text-xs sm:w-40 ${r.needs_category && !catChoice[r.external_id ?? ""] ? "border border-accent/50" : "border border-line"}`}
+                  value={catChoice[r.external_id ?? ""] ?? r.category_id ?? ""}
+                  onChange={e => setCatChoice(c => ({ ...c, [r.external_id ?? ""]: e.target.value }))}>
+                  <option value="">категория?</option>
+                  {categories.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
                 {r.duplicate && <span className="shrink-0 text-[10px] uppercase text-dim">дубль</span>}
               </div>
             ))}

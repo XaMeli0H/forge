@@ -7,6 +7,7 @@ import { currentMonth } from "../lib/monthNav";
 import TransactionRow from "../components/TransactionRow";
 import TxModal from "../components/TxModal";
 import MonthYearPicker from "../components/MonthYearPicker";
+import { AppIcon } from "../components/AppIcon";
 
 export default function Transactions() {
   const [ym, setYm] = useState(() => currentMonth(new Date()));
@@ -23,11 +24,11 @@ export default function Transactions() {
 
   return (
     <div>
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3 md:px-6">
-        <h1 className="text-base font-semibold">Операции</h1>
-        <MonthYearPicker value={ym} onChange={setYm} />
+      <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 md:px-6">
+        <h1 className="order-1 text-base font-semibold">Операции</h1>
         <button onClick={() => setModal("new")}
-          className="ml-auto rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent">+ Добавить</button>
+          className="order-2 ml-auto rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent md:order-3">+ Добавить</button>
+        <div className="order-3 w-full md:order-2 md:w-auto"><MonthYearPicker value={ym} onChange={setYm} /></div>
       </header>
 
       {groups.map(g => (
@@ -41,8 +42,12 @@ export default function Transactions() {
           ))}
         </section>
       ))}
-      {txs.data?.length === 0 && (
-        <p className="p-6 text-sm text-dim">Пока пусто. Добавь операцию или импортируй выписку C24.</p>
+      {txs.data && txs.data.length === 0 && (
+        <div className="flex flex-col items-center gap-2 px-6 py-16 text-center text-dim">
+          <AppIcon name="transfer" className="size-8 opacity-40" />
+          <p className="text-sm">Нет операций за этот период.</p>
+          <p className="text-xs opacity-70">Добавь операцию или импортируй выписку C24.</p>
+        </div>
       )}
 
       {modal && (

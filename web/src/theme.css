@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root { --font-scale: 1; }
-html { font-size: calc(16px * var(--font-scale)); }
+html { font-size: calc(16px * var(--font-scale)); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 @theme {
   --color-bg: #0e1013;
@@ -15,4 +15,9 @@ html { font-size: calc(16px * var(--font-scale)); }
   --color-neg: #e09088;
 }
 
-body { @apply bg-bg text-ink; font-variant-numeric: tabular-nums; }
+body { @apply bg-bg text-ink; font-variant-numeric: tabular-nums; overscroll-behavior-y: none; }
+
+/* На телефоне поля ввода ≥16px — иначе iOS зумит страницу при фокусе (фиксируем масштаб, как kepwise). */
+@media (max-width: 767px) {
+  input, select, textarea { font-size: 16px; }
+}
