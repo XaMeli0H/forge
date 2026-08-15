@@ -1,0 +1,75 @@
+import io
+import json
+
+from sqlalchemy import select
+
+from app.models import Account, Category, MerchantRule, Transaction
+
+HEADER = (
+    "Transaktionstyp,Buchungsdatum,Karteneinsatz,Betrag,Zahlungsempfänger,IBAN,BIC,"
+    "Verwendungszweck,Beschreibung,Kontonummer,Kontoname,Kategorie,Unterkategorie,Bargeldabhebung\n"
+)
+CSV_MOVES = HEADER + (
+    'Bargeldabhebung,15.06.2026,,"-50,00 €",ING-DiBa,,,,,096,C24 Smartkonto,,,\n'
+    'Sparen,13.07.2026,,"192,11 €",C24 Smartkonto,,,,Einkommensverteiler,096,Sparen,,,\n'
+    'Sparen,13.07.2026,,"-192,11 €",Sparen,,,,Einkommensverteiler,096,C24 Smartkonto,,,\n'
+)
+CSV_UNCERTAIN = HEADER + 'Kartenzahlung,31.07.2026,,"-9,00 €",Kiosk Hugo,,,,,096,C24 Smartkonto,,,\n'
+
+
+async def _seed_c24(session) -> Account:
+    acc = Account(name="C24", currency="EUR", kind="bank")
+    session.add(acc)
+    await session.commit()
+    return acc
+
+
+def _file(csv: str):
+    return {"file": ("t.csv", io.BytesIO(csv.encode()), "text/csv")}
+
+
+async def test_atm_becomes_cash_transfer(client, session):
+    acc = await _seed_c24(session)
+    r = await client.post(f"/imports/c24/commit?account_id={acc.id}", files=_file(CSV_MOVES))
+    assert r.status_code == 200
+    txs = list(await session.scalars(select(Transaction)))
+    # C24-строка снятия — transfer (не в «потрачено»)
+    atm = [t for t in txs if t.amount_minor == -5000 and t.account_id == acc.id]
+    assert atm and atm[0].kind == "transfer"
+    # синтетическая запись на «Наличные» +50, transfer
+    cash_acc = (await session.scalars(select(Account).where(Account.name == "Наличные"))).first()
+    assert cash_acc is not None
+    cash_tx = list(await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash_acc.id)))
+    assert cash_tx and cash_tx[0].amount_minor == 5000 and cash_tx[0].kind == "transfer"
+    # Sparen (обе стороны) — transfer
+    assert all(t.kind == "transfer" for t in txs if abs(t.amount_minor) == 19211)
+
+
+async def test_moves_idempotent(client, session):
+    acc = await _seed_c24(session)
+    await client.post(f"/imports/c24/commit?account_id={acc.id}", files=_file(CSV_MOVES))
+    r2 = await client.post(f"/imports/c24/commit?account_id={acc.id}", files=_file(CSV_MOVES))
+    assert r2.json()["inserted"] == 0
+
+
+async def test_uncertain_flag_and_learning(client, session):
+    acc = await _seed_c24(session)
+    cat = Category(name="Развлечения", c24_names=[])
+    session.add(cat)
+    await session.commit()
+
+    pv = await client.post(f"/imports/c24/preview?account_id={acc.id}", files=_file(CSV_UNCERTAIN))
+    assert pv.json()["rows"][0]["needs_category"] is True
+
+    overrides = json.dumps([{"merchant": "Kiosk Hugo", "category_id": str(cat.id)}])
+    r = await client.post(f"/imports/c24/commit?account_id={acc.id}",
+                          files=_file(CSV_UNCERTAIN), data={"overrides": overrides})
+    assert r.status_code == 200
+    rule = (await session.scalars(
+        select(MerchantRule).where(MerchantRule.merchant_norm == "kiosk hugo"))).first()
+    assert rule is not None and rule.category_id == cat.id
+
+    pv2 = await client.post(f"/imports/c24/preview?account_id={acc.id}", files=_file(CSV_UNCERTAIN))
+    assert pv2.json()["rows"][0]["needs_category"] is False
+    assert pv2.json()["rows"][0]["category_name"] == "Развлечения"

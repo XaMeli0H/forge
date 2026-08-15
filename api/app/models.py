@@ -105,3 +105,12 @@ class InvestmentValueLog(Base):
     cost_minor: Mapped[int] = mapped_column(BigInteger)
     value_base_minor: Mapped[int] = mapped_column(BigInteger)
     cost_base_minor: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+
+
+class MerchantRule(Base):
+    """Обучаемое правило «получатель → категория» для импорта C24."""
+    __tablename__ = "merchant_rule"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    merchant_norm: Mapped[str] = mapped_column(Text, unique=True)
+    category_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("categories.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
