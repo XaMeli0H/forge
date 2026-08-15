@@ -1,21 +1,61 @@
 @import "tailwindcss";
 
+/* Палитры тем. Активная выбирается атрибутом на <html data-theme="…">, который
+   выставляет SettingsContext; дефолт продублирован в index.html, чтобы первый
+   кадр не мигал. Aurora — стекло поверх градиента, Neon — плоский OLED-чёрный. */
+:root,
+[data-theme="aurora"] {
+  --bg: #0b1220;
+  --srf: rgba(255, 255, 255, 0.06);
+  --srf2: rgba(255, 255, 255, 0.09);
+  --line: rgba(255, 255, 255, 0.12);
+  --ink: #eaf0ff;
+  --dim: #8aa0c0;
+  --acc: #58e0c8;
+  --acc-dim: #123b39;
+  --neg: #f2949a;
+}
+
+[data-theme="neon"] {
+  --bg: #000000;
+  --srf: #0c0c0c;
+  --srf2: #141414;
+  --line: #1c1c1c;
+  --ink: #f0f0f0;
+  --dim: #6a6a6a;
+  --acc: #b6ff3a;
+  --acc-dim: #1f2a0c;
+  --neg: #e09088;
+}
+
+/* inline — утилиты подставляют var(--bg) напрямую вместо var(--color-bg).
+   Без него Tailwind зафиксировал бы цвет один раз в :root и смена data-theme
+   в рантайме не перекрашивала бы bg-srf/text-accent/border-line и остальные. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-srf: var(--srf);
+  --color-srf2: var(--srf2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-dim: var(--dim);
+  --color-accent: var(--acc);
+  --color-accent-dim: var(--acc-dim);
+  --color-neg: var(--neg);
+}
+
 :root { --font-scale: 1; }
 html { font-size: calc(16px * var(--font-scale)); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
-@theme {
-  --color-bg: #0e1013;
-  --color-srf: #14171b;
-  --color-srf2: #1a1e23;
-  --color-line: #232930;
-  --color-ink: #dde2e7;
-  --color-dim: #848c95;
-  --color-accent: #8fc5a8;
-  --color-accent-dim: #22322b;
-  --color-neg: #e09088;
-}
-
 body { @apply bg-bg text-ink; font-variant-numeric: tabular-nums; overscroll-behavior-y: none; }
+
+/* Aurora: мягкое свечение под полупрозрачными поверхностями — оно и делает
+   «стекло». fixed, чтобы градиент не уезжал при скролле длинных списков. */
+[data-theme="aurora"] body {
+  background-image:
+    radial-gradient(55rem 38rem at 12% -8%, rgba(88, 224, 200, 0.13), transparent 62%),
+    radial-gradient(45rem 32rem at 96% 4%, rgba(124, 132, 255, 0.12), transparent 58%);
+  background-attachment: fixed;
+}
 
 /* На телефоне поля ввода ≥16px — иначе iOS зумит страницу при фокусе (фиксируем масштаб, как kepwise). */
 @media (max-width: 767px) {

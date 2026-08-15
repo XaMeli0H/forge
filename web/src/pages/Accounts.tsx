@@ -42,7 +42,7 @@ export default function Accounts() {
                     </span>
                   </span>
                   {p.target_minor != null && p.target_minor > 0 && (
-                    <span className="mt-1.5 h-1 overflow-hidden rounded bg-[#233029]">
+                    <span className="mt-1.5 h-1 overflow-hidden rounded bg-srf2">
                       <span className="block h-full bg-accent/70"
                         style={{ width: `${Math.max(0, Math.min(100, Math.round((p.balance_minor / p.target_minor) * 100)))}%` }} />
                     </span>

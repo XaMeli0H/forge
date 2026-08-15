@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, type Summary } from "../api/client";
+import { api, type GoalT, type NoteT, type Summary, type TaskT } from "../api/client";
 import { maskMoney } from "../lib/mask";
 import { netTotal } from "../lib/total";
 import { pnl } from "../lib/pnl";
@@ -8,6 +8,11 @@ import { useSettings } from "../settings/SettingsContext";
 
 export default function Pult() {
   const { data } = useQuery({ queryKey: ["summary"], queryFn: () => api.get<Summary>("/summary") });
+  // Отдельные лёгкие запросы вместо расширения /summary: те же ключи, что на
+  // страницах, поэтому переход с Пульта отдаёт данные из кэша сразу.
+  const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.get<GoalT[]>("/goals") });
+  const tasks = useQuery({ queryKey: ["tasks"], queryFn: () => api.get<TaskT[]>("/tasks") });
+  const notes = useQuery({ queryKey: ["notes"], queryFn: () => api.get<NoteT[]>("/notes") });
   const { settings, toggleHideBalance } = useSettings();
   const nav = useNavigate();
   const spent = data?.month.spent_base_minor ?? 0;
@@ -16,6 +21,13 @@ export default function Pult() {
   const inv = data?.investments;
   const invPnl = pnl(inv?.cost_base_minor ?? 0, inv?.value_base_minor ?? 0);
   const invPnlCls = invPnl.abs >= 0 ? "text-accent" : "text-neg";
+  // Списки приходят уже отсортированными (активные/открытые первыми, у задач —
+  // по близости срока), поэтому «верхнее» = первый подходящий элемент.
+  const topGoal = (goals.data ?? []).find(g => g.status !== "done");
+  const openTasks = (tasks.data ?? []).filter(t => !t.done);
+  const overdueTasks = openTasks.filter(t => t.overdue).length;
+  const nextTask = openTasks.find(t => t.due_date);
+  const lastNote = (notes.data ?? [])[0];
   return (
     <div className="p-4 md:p-6">
       <h1 className="mb-4 text-lg font-semibold">Пульт</h1>
@@ -64,12 +76,37 @@ export default function Pult() {
           )}
         </button>
 
-        {["Задачи", "Заметки"].map(t => (
-          <div key={t} className="rounded-xl border border-line bg-srf p-4 text-dim/50">
-            <div className="text-[10px] uppercase tracking-widest">{t}</div>
-            <div className="mt-1 text-sm">скоро</div>
+        <button type="button" onClick={() => nav("/goals")}
+          className="rounded-xl border border-line bg-srf p-4 text-left hover:border-accent/40">
+          <div className="text-[10px] uppercase tracking-widest text-dim">Цели</div>
+          {topGoal ? (
+            <>
+              <div className="mt-1 truncate text-sm font-medium">{topGoal.title}</div>
+              <div className="mt-1.5 h-1 overflow-hidden rounded bg-srf2">
+                <span className="block h-full bg-accent/70" style={{ width: `${topGoal.pct}%` }} />
+              </div>
+              <div className="mt-1 text-xs text-dim">{topGoal.pct}%</div>
+            </>
+          ) : <div className="mt-1 text-sm text-dim">{goals.data ? "нет целей" : "…"}</div>}
+        </button>
+
+        <button type="button" onClick={() => nav("/tasks")}
+          className="rounded-xl border border-line bg-srf p-4 text-left hover:border-accent/40">
+          <div className="text-[10px] uppercase tracking-widest text-dim">Задачи</div>
+          <div className="mt-1 text-xl font-semibold">{tasks.data ? openTasks.length : "…"}</div>
+          <div className={`mt-1 text-xs ${overdueTasks > 0 ? "text-neg" : "text-dim"}`}>
+            {overdueTasks > 0 ? `просрочено ${overdueTasks}`
+              : nextTask?.due_date ? `до ${nextTask.due_date}` : "нет сроков"}
           </div>
-        ))}
+        </button>
+
+        <button type="button" onClick={() => nav("/notes")}
+          className="rounded-xl border border-line bg-srf p-4 text-left hover:border-accent/40">
+          <div className="text-[10px] uppercase tracking-widest text-dim">Заметки</div>
+          {lastNote ? (
+            <div className="mt-1 line-clamp-3 text-sm">{lastNote.title || lastNote.body}</div>
+          ) : <div className="mt-1 text-sm text-dim">{notes.data ? "пусто" : "…"}</div>}
+        </button>
       </div>
     </div>
   );

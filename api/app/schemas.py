@@ -159,6 +159,84 @@ class CaseImportIn(BaseModel):
     currency: str = "USD"
 
 
+class GoalIn(BaseModel):
+    title: str
+    target_minor: int = Field(gt=0)
+    currency: str = "EUR"
+    due_date: date | None = None
+    pocket_id: uuid.UUID | None = None
+    saved_minor: int = 0
+    note: str = ""
+
+
+class GoalPatch(BaseModel):
+    title: str | None = None
+    target_minor: int | None = Field(default=None, gt=0)
+    due_date: date | None = None
+    pocket_id: uuid.UUID | None = None
+    saved_minor: int | None = None
+    status: str | None = None
+    note: str | None = None
+
+
+class GoalOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    target_minor: int
+    currency: str
+    due_date: date | None
+    pocket_id: uuid.UUID | None
+    pocket_name: str | None
+    saved_minor: int          # баланс копилки, если привязана; иначе ручное значение
+    status: str
+    note: str
+    pct: int
+    remaining_minor: int
+    days_left: int | None
+
+
+class TaskIn(BaseModel):
+    title: str
+    due_date: date | None = None
+    note: str = ""
+
+
+class TaskPatch(BaseModel):
+    title: str | None = None
+    done: bool | None = None
+    due_date: date | None = None
+    note: str | None = None
+
+
+class TaskOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    done: bool
+    due_date: date | None
+    note: str
+    done_at: datetime | None
+    overdue: bool
+
+
+class NoteIn(BaseModel):
+    title: str = ""
+    body: str = ""
+
+
+class NotePatch(BaseModel):
+    title: str | None = None
+    body: str | None = None
+
+
+class NoteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    title: str
+    body: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class InvestmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID

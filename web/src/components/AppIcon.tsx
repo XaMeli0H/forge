@@ -12,7 +12,10 @@ export type AppIconName =
   | "scale"
   | "import"
   | "settings"
-  | "logout";
+  | "logout"
+  | "target"
+  | "check"
+  | "note";
 
 const PATHS: Record<AppIconName, ReactNode> = {
   home: (
@@ -89,6 +92,29 @@ const PATHS: Record<AppIconName, ReactNode> = {
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
       <polyline points="16 17 21 12 16 7" />
       <line x1="21" x2="9" y1="12" y2="12" />
+    </>
+  ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1" />
+    </>
+  ),
+  check: (
+    <>
+      <polyline points="3 7 5 9 9 5" />
+      <polyline points="3 17 5 19 9 15" />
+      <line x1="13" x2="21" y1="7" y2="7" />
+      <line x1="13" x2="21" y1="17" y2="17" />
+    </>
+  ),
+  note: (
+    <>
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+      <polyline points="14 3 14 9 20 9" />
+      <line x1="8" x2="14" y1="13" y2="13" />
+      <line x1="8" x2="14" y1="17" y2="17" />
     </>
   ),
 };

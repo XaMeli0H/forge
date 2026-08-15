@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
-import { MAX, MIN, useSettings } from "../settings/SettingsContext";
+import { MAX, MIN, THEMES, useSettings } from "../settings/SettingsContext";
 
 export default function Settings() {
-  const { settings, setFontScale, toggleHideBalance, reset } = useSettings();
+  const { settings, setFontScale, toggleHideBalance, setTheme, reset } = useSettings();
   const qc = useQueryClient();
   const nav = useNavigate();
   const logout = useMutation({
@@ -18,6 +18,23 @@ export default function Settings() {
     <div className="p-4 md:p-6">
       <h1 className="mb-4 text-lg font-semibold">Настройки</h1>
       <div className="flex max-w-md flex-col gap-5">
+        <section className="rounded-xl border border-line bg-srf p-4">
+          <div className="mb-2 text-sm font-medium">Тема</div>
+          <div className="grid grid-cols-2 gap-2">
+            {THEMES.map(t => (
+              <button key={t.id} onClick={() => setTheme(t.id)} aria-pressed={settings.theme === t.id}
+                className={`flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-left ${
+                  settings.theme === t.id ? "border-accent/60 bg-accent-dim/40" : "border-line hover:border-accent/30"}`}>
+                <span className="flex gap-1.5">
+                  {t.swatch.map(c => (
+                    <span key={c} className="size-4 rounded-full border border-white/15" style={{ background: c }} />
+                  ))}
+                </span>
+                <span className={`text-xs ${settings.theme === t.id ? "text-accent" : "text-dim"}`}>{t.label}</span>
+              </button>
+            ))}
+          </div>
+        </section>
         <section className="rounded-xl border border-line bg-srf p-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-sm font-medium">Масштаб интерфейса</span>
@@ -40,7 +57,7 @@ export default function Settings() {
         </section>
         <section className="rounded-xl border border-line bg-srf p-4 opacity-50">
           <div className="text-sm font-medium">Скоро</div>
-          <div className="mt-1 text-xs text-dim">Тема оформления · отображаемая валюта</div>
+          <div className="mt-1 text-xs text-dim">Отображаемая валюта</div>
         </section>
         <section className="rounded-xl border border-line bg-srf p-4">
           <button

@@ -11,6 +11,9 @@ export const PRIMARY_TABS: NavItem[] = [
 ];
 
 export const MORE_ITEMS: NavItem[] = [
+  { to: "/goals", label: "Цели", icon: "target" },
+  { to: "/tasks", label: "Задачи", icon: "check" },
+  { to: "/notes", label: "Заметки", icon: "note" },
   { to: "/investments", label: "Инвестиции", icon: "trend" },
   { to: "/debts", label: "Долги", icon: "scale" },
   { to: "/import", label: "Импорт C24", icon: "import" },

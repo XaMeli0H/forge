@@ -22,6 +22,18 @@ export type Investment = {
   value_minor: number; price_source: string; last_priced_at: string | null;
   alert_price_minor: number | null; is_active: boolean; note: string;
 };
+export type GoalT = {
+  id: string; title: string; target_minor: number; currency: string; due_date: string | null;
+  pocket_id: string | null; pocket_name: string | null; saved_minor: number; status: string;
+  note: string; pct: number; remaining_minor: number; days_left: number | null;
+};
+export type TaskT = {
+  id: string; title: string; done: boolean; due_date: string | null; note: string;
+  done_at: string | null; overdue: boolean;
+};
+export type NoteT = {
+  id: string; title: string; body: string; created_at: string; updated_at: string;
+};
 export type Summary = {
   balance_base_minor: number;
   accounts: { id: string; name: string; currency: string; balance_minor: number; balance_base_minor: number }[];
