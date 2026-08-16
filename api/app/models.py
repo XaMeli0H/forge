@@ -72,6 +72,11 @@ class Transaction(Base):
     matched_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("transactions.id"), nullable=True
     )
+    # Якорь компенсации: операция, трату по которой она гасит. ON DELETE SET NULL —
+    # категория уже скопирована с якоря, поэтому потеря ссылки не ломает статистику.
+    offsets_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
     kind: Mapped[str] = mapped_column(Text, default="regular", server_default="regular")
     debt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("debts.id"), nullable=True)
     is_debt_issue: Mapped[bool] = mapped_column(default=False, server_default="false")
