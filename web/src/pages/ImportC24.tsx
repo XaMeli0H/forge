@@ -31,6 +31,9 @@ export default function ImportC24() {
   const [err, setErr] = useState("");
   const accId = accountId || accounts.data?.find(a => a.name === "C24")?.id || "";
   const currency = accounts.data?.find(a => a.id === accId)?.currency ?? "EUR";
+  // считаем по факту, а не total - duplicates - skipped.size: пропустить можно и дубль, вычитать дважды нельзя
+  const willImport = (preview?.rows ?? []).filter(
+    r => !r.duplicate && !skipped.has(r.external_id ?? "")).length;
 
   const fileForm = () => { const f = new FormData(); f.append("file", file!); return f; };
   const doPreview = useMutation({
@@ -47,11 +50,12 @@ export default function ImportC24() {
         ...Object.keys(catChoice), ...Object.keys(anchorOf), ...skipped,
       ].filter(Boolean));
       const overrides = [...touched].map(extid => {
+        // пропуск исключает остальную разметку — иначе на один external_id уйдут и skip, и role
+        if (skipped.has(extid)) return { external_id: extid, skip: true };
         const r = rowByExtid.get(extid);
         const catId = catChoice[extid];
         return {
           external_id: extid,
-          skip: skipped.has(extid) || undefined,
           category_id: catId || undefined,
           merchant: catId ? r?.merchant : undefined,
           learn: catId ? !r?.ask_always : undefined,
@@ -121,7 +125,8 @@ export default function ImportC24() {
                   <option value="">категория?</option>
                   {categories.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
-                {r.amount_minor > 0 && (
+                {/* без external_id строку нечем адресовать в overrides — разметку не показываем, импортируется как есть */}
+                {r.external_id && r.amount_minor > 0 && (
                   <select className="w-full rounded-lg border border-line bg-srf2 px-2 py-1.5 text-xs sm:w-44"
                     value={anchorOf[r.external_id ?? ""] ?? ""}
                     onChange={e => setAnchorOf(a => ({ ...a, [r.external_id ?? ""]: e.target.value }))}>
@@ -135,17 +140,20 @@ export default function ImportC24() {
                       ))}
                   </select>
                 )}
-                <button
-                  className={`shrink-0 rounded-lg border px-2 py-1.5 text-xs ${
-                    skipped.has(r.external_id ?? "") ? "border-neg/50 text-neg" : "border-line text-dim"}`}
-                  onClick={() => setSkipped(s => {
-                    const next = new Set(s);
-                    const id = r.external_id ?? "";
-                    if (next.has(id)) next.delete(id); else next.add(id);
-                    return next;
-                  })}>
-                  {skipped.has(r.external_id ?? "") ? "пропущено" : "пропустить"}
-                </button>
+                {r.external_id && (
+                  <button
+                    className={`shrink-0 rounded-lg border px-2 py-1.5 text-xs ${
+                      skipped.has(r.external_id ?? "") ? "border-neg/50 text-neg" : "border-line text-dim"}`}
+                    onClick={() => setSkipped(s => {
+                      const next = new Set(s);
+                      const id = r.external_id ?? "";
+                      if (next.has(id)) next.delete(id); else next.add(id);
+                      return next;
+                    })}>
+                    {skipped.has(r.external_id ?? "") ? "пропущено" : "пропустить"}
+                  </button>
+                )}
+                {!r.external_id && <span className="shrink-0 text-[10px] uppercase text-dim">новая копилка</span>}
                 {r.duplicate && <span className="shrink-0 text-[10px] uppercase text-dim">дубль</span>}
               </div>
             ))}
@@ -153,7 +161,7 @@ export default function ImportC24() {
           <button className="mt-3 rounded-lg bg-accent-dim px-4 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
             disabled={doCommit.isPending}
             onClick={() => doCommit.mutate()}>
-            {doCommit.isPending ? "Загрузка…" : `Импортировать ${preview.total - preview.duplicates - skipped.size}`}
+            {doCommit.isPending ? "Загрузка…" : `Импортировать ${willImport}`}
           </button>
         </div>
       )}
