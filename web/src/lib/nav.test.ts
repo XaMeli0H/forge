@@ -13,6 +13,7 @@ describe("nav model", () => {
 
   it("остальное уходит в «Ещё»", () => {
     expect(MORE_ITEMS.map((t) => t.to)).toEqual([
+      "/categories",
       "/goals",
       "/tasks",
       "/notes",
@@ -24,7 +25,7 @@ describe("nav model", () => {
   });
 
   it("isMoreActive=true на overflow-маршрутах", () => {
-    for (const p of ["/goals", "/tasks", "/notes", "/investments", "/debts", "/import", "/settings"]) {
+    for (const p of ["/categories", "/goals", "/tasks", "/notes", "/investments", "/debts", "/import", "/settings"]) {
       expect(isMoreActive(p)).toBe(true);
     }
   });

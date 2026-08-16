@@ -2,10 +2,10 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import debts_service, fx
+from app import debts_service, fx, stats
 from app import pockets as pockets_svc
 from app.db import get_session
 from app.models import Account, Debt, Investment, Transaction
@@ -41,16 +41,10 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
         .where(Account.is_active).group_by(Account.id).order_by(Account.name)
     )).all()
 
-    # «Потрачено» = сумма отрицательных amount_base_minor за календарный месяц,
-    # только по обычным операциям — переводы между своими счетами и долговые
-    # проводки не являются тратами.
-    # Компенсации (кто-то вернул мне долю за общую трату) — положительные, и они
-    # гасят трату той же категории, поэтому идут в ту же сумму со своим знаком.
-    neg = case(
-        (and_(Transaction.amount_base_minor < 0, Transaction.kind == "regular"),
-         Transaction.amount_base_minor),
-        (Transaction.kind == "compensation", Transaction.amount_base_minor),
-        else_=0)
+    # «Потрачено» за календарный месяц. Определение живёт в app/stats.py —
+    # им же считается разрез по категориям, иначе итог на Пульте разошёлся бы
+    # с суммой категорий.
+    neg = stats.spent_expr()
     spent, prev_spent = (await s.execute(select(
         func.coalesce(func.sum(neg).filter(Transaction.occurred_at >= _utc(m_start)), 0),
         func.coalesce(func.sum(neg).filter(
