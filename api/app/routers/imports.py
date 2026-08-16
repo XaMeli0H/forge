@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import c24_rules
+from app import cash as cash_svc
 from app import pockets as pocket_svc
 from app.c24 import C24ParseError, C24Row, parse_c24_csv
 from app.db import get_session
@@ -92,26 +93,6 @@ def _tx_values(target: Account, row: C24Row, fp: str, category) -> dict:
         "source": "csv_c24", "external_id": fp, "raw_payload": row.raw,
         "status": "confirmed", "kind": _kind(row),
     }
-
-
-async def _get_or_create_cash(s: AsyncSession) -> Account:
-    """Счёт «Наличные» для парной записи снятия в банкомате.
-
-    Ищем по имени без привязки к конкретному kind: seed заводит этот счёт с
-    kind="cash", а прежний фильтр kind="bank" его не находил и на каждом
-    импорте заводил второй одноимённый счёт — снятия уходили в счёт-призрак,
-    а в списке счетов было две «Наличные». Копилки исключаем: одноимённая
-    копилка живёт внутри банковского счёта и наличными не является.
-    """
-    accs = list(await s.scalars(select(Account).where(
-        Account.name == "Наличные", Account.kind != "pocket")))
-    if accs:
-        # если по историческим причинам счетов несколько — берём «настоящий» кэш
-        return next((a for a in accs if a.kind == "cash"), accs[0])
-    acc = Account(name="Наличные", currency="EUR", kind="cash")
-    s.add(acc)
-    await s.flush()
-    return acc
 
 
 @router.post("/preview")
@@ -216,7 +197,7 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
     cash_values = []
     atm_rows = [r for r in rows if c24_rules.is_atm(r.raw.get("Transaktionstyp", ""))]
     if atm_rows:
-        cash = await _get_or_create_cash(s)
+        cash = await cash_svc.get_or_create(s)
         for row in atm_rows:
             cash_values.append({
                 "account_id": cash.id, "amount_minor": -row.amount_minor,  # −(−50)=+50

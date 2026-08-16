@@ -7,11 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import debts_service, fx
+from app import cash as cash_svc
+from app import debts_service, fx, tx_roles
 from app.db import get_session
 from app.models import Account, Debt, Transaction
 from app.pockets import UNATTRIBUTED
-from app.schemas import AttributeIn, LinkDebtIn, TxIn, TxOut, TxPatch
+from app.schemas import AttributeIn, LinkDebtIn, TxIn, TxOut, TxPatch, TxRoleIn
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -99,6 +100,8 @@ async def patch_tx(
     if not tx:
         raise HTTPException(404, "операция не найдена")
     data = body.model_dump(exclude_unset=True)
+    if tx.kind == "compensation" and set(data) - {"note"}:
+        raise HTTPException(400, "категорию компенсации ведёт трата-якорь")
     if tx.kind != "regular" and set(data) - {"category_id", "note"}:
         raise HTTPException(400, "переводы и долговые операции правятся только своими сценариями")
     for k, v in data.items():
@@ -208,6 +211,99 @@ async def unlink_debt(tx_id: uuid.UUID, s: AsyncSession = Depends(get_session)) 
         await s.flush()
         if await debts_service.repaid(s, debt) < debt.amount_minor:
             debt.status = "open"
+    await s.commit()
+    await s.refresh(tx)
+    return tx
+
+
+async def _clear_role(s: AsyncSession, tx: Transaction) -> None:
+    """Возврат операции в regular. Парную запись удаляем только если она лежит на
+    счёте «Наличные» — иначе можно снести ногу обычного перевода между счетами."""
+    if tx.matched_transaction_id:
+        pair = await s.get(Transaction, tx.matched_transaction_id)
+        cash = await cash_svc.get_or_create(s)
+        if pair and pair.account_id == cash.id:
+            pair.matched_transaction_id = None
+            tx.matched_transaction_id = None
+            await s.flush()
+            await s.delete(pair)
+    tx.kind, tx.debt_id, tx.is_debt_issue = "regular", None, False
+    tx.offsets_transaction_id = None
+
+
+@router.post("/{tx_id}/role", response_model=TxOut)
+async def set_role(
+    tx_id: uuid.UUID, body: TxRoleIn, s: AsyncSession = Depends(get_session)
+) -> Transaction:
+    tx = await s.get(Transaction, tx_id)
+    if not tx:
+        raise HTTPException(404, "операция не найдена")
+    if body.role not in tx_roles.ROLES:
+        raise HTTPException(400, "неизвестная роль операции")
+
+    if body.role == "compensation":
+        if not body.offsets_transaction_id:
+            raise HTTPException(400, "нужна трата, которую гасит компенсация")
+        anchor = await s.get(Transaction, body.offsets_transaction_id)
+        if not anchor:
+            raise HTTPException(404, "трата-якорь не найдена")
+        err = tx_roles.check_compensation(
+            same_tx=anchor.id == tx.id, anchor_kind=anchor.kind,
+            anchor_amount_minor=anchor.amount_minor, amount_minor=tx.amount_minor,
+            anchor_currency=anchor.currency, currency=tx.currency)
+        if err:
+            raise HTTPException(400, err)
+        await _clear_role(s, tx)
+        tx.kind = "compensation"
+        tx.offsets_transaction_id = anchor.id
+        # Категорию копируем с якоря: компенсация должна вычитаться ровно оттуда,
+        # куда легла трата, и переживать удаление якоря.
+        tx.category_id = anchor.category_id
+
+    elif body.role == "debt_issue":
+        if not body.debt_id:
+            raise HTTPException(400, "нужен долг")
+        debt = await s.get(Debt, body.debt_id)
+        if not debt:
+            raise HTTPException(404, "долг не найден")
+        err = tx_roles.check_debt_issue(
+            direction=debt.direction, amount_minor=tx.amount_minor,
+            currency=tx.currency, debt_currency=debt.currency)
+        if err:
+            raise HTTPException(400, err)
+        await _clear_role(s, tx)
+        tx.kind, tx.debt_id, tx.is_debt_issue = "debt", debt.id, True
+
+    else:  # cash
+        err = tx_roles.check_cash(amount_minor=tx.amount_minor)
+        if err:
+            raise HTTPException(400, err)
+        await _clear_role(s, tx)
+        acc = await cash_svc.get_or_create(s)
+        pair = Transaction(
+            account_id=acc.id, amount_minor=-tx.amount_minor, currency=acc.currency,
+            amount_base_minor=-tx.amount_base_minor, occurred_at=tx.occurred_at,
+            booked_at=tx.booked_at, merchant="Снятие C24", note=tx.merchant,
+            source="manual", status="confirmed", kind="transfer")
+        s.add(pair)
+        await s.flush()
+        tx.kind = "transfer"
+        tx.matched_transaction_id = pair.id
+        pair.matched_transaction_id = tx.id
+
+    await s.commit()
+    await s.refresh(tx)
+    return tx
+
+
+@router.delete("/{tx_id}/role", response_model=TxOut)
+async def unset_role(
+    tx_id: uuid.UUID, s: AsyncSession = Depends(get_session)
+) -> Transaction:
+    tx = await s.get(Transaction, tx_id)
+    if not tx:
+        raise HTTPException(404, "операция не найдена")
+    await _clear_role(s, tx)
     await s.commit()
     await s.refresh(tx)
     return tx

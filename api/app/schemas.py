@@ -55,6 +55,7 @@ class TxOut(BaseModel):
     status: str
     kind: str
     debt_id: uuid.UUID | None
+    offsets_transaction_id: uuid.UUID | None = None
 
 
 class DebtIn(BaseModel):
@@ -119,6 +120,12 @@ class LoginIn(BaseModel):
 
 class LinkDebtIn(BaseModel):
     debt_id: uuid.UUID
+
+
+class TxRoleIn(BaseModel):
+    role: str
+    debt_id: uuid.UUID | None = None
+    offsets_transaction_id: uuid.UUID | None = None
 
 
 class AttributeIn(BaseModel):

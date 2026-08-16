@@ -1,0 +1,160 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from app.models import Account, Category, Debt, Transaction
+
+
+async def _acc(session, name="C24", currency="EUR", kind="bank") -> Account:
+    a = Account(name=name, currency=currency, kind=kind)
+    session.add(a)
+    await session.flush()
+    return a
+
+
+async def _tx(session, acc, amount: int, **kw) -> Transaction:
+    t = Transaction(
+        account_id=acc.id, amount_minor=amount, currency=acc.currency,
+        amount_base_minor=amount, occurred_at=datetime.now(timezone.utc),
+        source="manual", **kw)
+    session.add(t)
+    await session.flush()
+    return t
+
+
+async def test_compensation_copies_anchor_category(client, session) -> None:
+    acc = await _acc(session)
+    cat = Category(name="Кафе и рестораны", icon="🍽")
+    session.add(cat)
+    await session.flush()
+    anchor = await _tx(session, acc, -4500, category_id=cat.id)
+    comp = await _tx(session, acc, 4000)
+    await session.commit()
+
+    r = await client.post(f"/transactions/{comp.id}/role", json={
+        "role": "compensation", "offsets_transaction_id": str(anchor.id)})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["kind"] == "compensation"
+    assert body["category_id"] == str(cat.id)
+    assert body["offsets_transaction_id"] == str(anchor.id)
+
+
+async def test_compensation_validation(client, session) -> None:
+    acc = await _acc(session)
+    anchor = await _tx(session, acc, -4500)
+    comp = await _tx(session, acc, 4000)
+    income = await _tx(session, acc, 9000)
+    await session.commit()
+
+    # якорь — приход, не трата
+    r = await client.post(f"/transactions/{comp.id}/role", json={
+        "role": "compensation", "offsets_transaction_id": str(income.id)})
+    assert r.status_code == 400
+    # сама на себя
+    r = await client.post(f"/transactions/{comp.id}/role", json={
+        "role": "compensation", "offsets_transaction_id": str(comp.id)})
+    assert r.status_code == 400
+    # якоря нет
+    r = await client.post(f"/transactions/{comp.id}/role", json={
+        "role": "compensation",
+        "offsets_transaction_id": "00000000-0000-0000-0000-000000000000"})
+    assert r.status_code == 404
+    # трату нельзя пометить компенсацией
+    r = await client.post(f"/transactions/{anchor.id}/role", json={
+        "role": "compensation", "offsets_transaction_id": str(anchor.id)})
+    assert r.status_code == 400
+
+
+async def test_debt_issue_role(client, session) -> None:
+    acc = await _acc(session)
+    d = Debt(direction="lent", counterparty="Виктор", amount_minor=15000,
+             currency="EUR", issued_at=datetime.now(timezone.utc).date())
+    session.add(d)
+    await session.flush()
+    tx = await _tx(session, acc, -15000)
+    await session.commit()
+
+    r = await client.post(f"/transactions/{tx.id}/role", json={
+        "role": "debt_issue", "debt_id": str(d.id)})
+    assert r.status_code == 200 and r.json()["kind"] == "debt"
+    got = await session.get(Transaction, tx.id)
+    await session.refresh(got)
+    assert got.is_debt_issue is True and got.debt_id == d.id
+    # выдача не считается возвратом — долг остаётся открытым
+    assert (await session.get(Debt, d.id)).status == "open"
+
+
+async def test_debt_issue_rejects_wrong_sign(client, session) -> None:
+    acc = await _acc(session)
+    d = Debt(direction="lent", counterparty="Виктор", amount_minor=15000,
+             currency="EUR", issued_at=datetime.now(timezone.utc).date())
+    session.add(d)
+    await session.flush()
+    tx = await _tx(session, acc, 15000)      # приход, а «мне должны» — расход
+    await session.commit()
+
+    r = await client.post(f"/transactions/{tx.id}/role", json={
+        "role": "debt_issue", "debt_id": str(d.id)})
+    assert r.status_code == 400
+
+
+async def test_cash_role_creates_and_removes_pair(client, session) -> None:
+    acc = await _acc(session)
+    cash = await _acc(session, name="Наличные", kind="cash")
+    tx = await _tx(session, acc, -30000)
+    await session.commit()
+
+    r = await client.post(f"/transactions/{tx.id}/role", json={"role": "cash"})
+    assert r.status_code == 200 and r.json()["kind"] == "transfer"
+    pairs = list(await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash.id)))
+    assert len(pairs) == 1 and pairs[0].amount_minor == 30000
+    assert pairs[0].matched_transaction_id == tx.id
+
+    # снятие роли убирает парную запись
+    r = await client.delete(f"/transactions/{tx.id}/role")
+    assert r.status_code == 200 and r.json()["kind"] == "regular"
+    assert list(await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash.id))) == []
+
+
+async def test_cash_role_reuses_seeded_cash_account(client, session) -> None:
+    acc = await _acc(session)
+    cash = await _acc(session, name="Наличные", kind="cash")
+    tx = await _tx(session, acc, -30000)
+    await session.commit()
+
+    await client.post(f"/transactions/{tx.id}/role", json={"role": "cash"})
+    accs = list(await session.scalars(
+        select(Account).where(Account.name == "Наличные")))
+    assert len(accs) == 1 and accs[0].id == cash.id
+
+
+async def test_role_replaces_previous(client, session) -> None:
+    acc = await _acc(session)
+    await _acc(session, name="Наличные", kind="cash")
+    anchor = await _tx(session, acc, -4500)
+    tx = await _tx(session, acc, 4000)
+    await session.commit()
+
+    await client.post(f"/transactions/{tx.id}/role", json={
+        "role": "compensation", "offsets_transaction_id": str(anchor.id)})
+    # смена роли на «наличные» очищает якорь компенсации
+    r = await client.post(f"/transactions/{tx.id}/role", json={"role": "cash"})
+    assert r.status_code == 200
+    got = await session.get(Transaction, tx.id)
+    await session.refresh(got)
+    assert got.kind == "transfer" and got.offsets_transaction_id is None
+
+
+async def test_unknown_role_and_missing_tx(client, session) -> None:
+    acc = await _acc(session)
+    tx = await _tx(session, acc, -100)
+    await session.commit()
+    assert (await client.post(f"/transactions/{tx.id}/role",
+                              json={"role": "чепуха"})).status_code == 400
+    bad = "00000000-0000-0000-0000-000000000000"
+    assert (await client.post(f"/transactions/{bad}/role",
+                              json={"role": "cash"})).status_code == 404
+    assert (await client.delete(f"/transactions/{bad}/role")).status_code == 404
