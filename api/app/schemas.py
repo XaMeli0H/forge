@@ -288,6 +288,11 @@ class InvestmentOut(BaseModel):
         return float(q) if q is not None else None
 
 
+class MoveIn(BaseModel):
+    goal_id: uuid.UUID
+    title: str = Field(min_length=1)
+
+
 class MetricPatch(BaseModel):
     title: str | None = None
     my_value: str | None = None
