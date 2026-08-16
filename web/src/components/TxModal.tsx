@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, type AccountT, type CategoryT, type Tx } from "../api/client";
-import { parseAmountInput } from "../lib/money";
+import { api, type AccountT, type CategoryT, type DebtT, type Tx } from "../api/client";
+import { formatMinor, parseAmountInput } from "../lib/money";
 
-export default function TxModal({ tx, accounts, cats, onClose, restricted }: {
-  tx: Tx | null; accounts: AccountT[]; cats: CategoryT[]; onClose: () => void; restricted?: boolean;
+export default function TxModal({ tx, accounts, cats, recent, debts, onClose, restricted }: {
+  tx: Tx | null; accounts: AccountT[]; cats: CategoryT[];
+  recent: Tx[]; debts: DebtT[]; onClose: () => void; restricted?: boolean;
 }) {
   const qc = useQueryClient();
   const [accountId, setAccountId] = useState(tx?.account_id ?? accounts[0]?.id ?? "");
@@ -14,6 +15,8 @@ export default function TxModal({ tx, accounts, cats, onClose, restricted }: {
   const [merchant, setMerchant] = useState(tx?.merchant ?? "");
   const [categoryId, setCategoryId] = useState(tx?.category_id ?? "");
   const [err, setErr] = useState("");
+  const [anchorId, setAnchorId] = useState("");
+  const [debtId, setDebtId] = useState("");
 
   const done = () => {
     qc.invalidateQueries({ queryKey: ["transactions"] });
@@ -42,6 +45,18 @@ export default function TxModal({ tx, accounts, cats, onClose, restricted }: {
     onSuccess: done,
     onError: (e: Error) => setErr(e.message),
   });
+  const setRole = useMutation({
+    mutationFn: (body: { role: string; offsets_transaction_id?: string; debt_id?: string }) =>
+      api.post(`/transactions/${tx!.id}/role`, body),
+    onSuccess: done, onError: (e: Error) => setErr(e.message),
+  });
+  const clearRole = useMutation({
+    mutationFn: () => api.del(`/transactions/${tx!.id}/role`),
+    onSuccess: done, onError: (e: Error) => setErr(e.message),
+  });
+  // Якорем может быть только трата в той же валюте; сама операция в список не идёт.
+  const anchors = recent.filter(t => t.amount_minor < 0 && t.currency === tx?.currency && t.id !== tx?.id);
+  const hasRole = !!tx && tx.kind !== "regular";
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";
   return (
@@ -65,6 +80,53 @@ export default function TxModal({ tx, accounts, cats, onClose, restricted }: {
             {cats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
           </select>
           {err && <div className="text-sm text-neg">{err}</div>}
+          {tx && (
+            <div className="mt-1 rounded-lg border border-line p-3">
+              <div className="mb-2 text-xs font-medium text-dim">Это не моя трата</div>
+              {hasRole ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-sm">
+                    {tx.kind === "compensation" ? "Компенсация" : tx.kind === "debt" ? "Долговая операция" : "Перевод"}
+                  </span>
+                  <button className="ml-auto rounded-lg border border-line px-3 py-1.5 text-xs text-dim"
+                    disabled={clearRole.isPending} onClick={() => clearRole.mutate()}>Снять</button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {tx.amount_minor > 0 && anchors.length > 0 && (
+                    <div className="flex gap-2">
+                      <select className={`${field} text-xs`} value={anchorId} onChange={e => setAnchorId(e.target.value)}>
+                        <option value="">компенсация за трату…</option>
+                        {anchors.map(a => (
+                          <option key={a.id} value={a.id}>
+                            {a.occurred_at.slice(5, 10)} · {a.merchant} · {formatMinor(a.amount_minor, a.currency)}
+                          </option>
+                        ))}
+                      </select>
+                      <button className="shrink-0 rounded-lg border border-accent/40 px-3 py-1.5 text-xs text-accent disabled:opacity-40"
+                        disabled={!anchorId || setRole.isPending}
+                        onClick={() => setRole.mutate({ role: "compensation", offsets_transaction_id: anchorId })}>ОК</button>
+                    </div>
+                  )}
+                  {debts.length > 0 && (
+                    <div className="flex gap-2">
+                      <select className={`${field} text-xs`} value={debtId} onChange={e => setDebtId(e.target.value)}>
+                        <option value="">выдача долга…</option>
+                        {debts.map(d => <option key={d.id} value={d.id}>{d.counterparty}</option>)}
+                      </select>
+                      <button className="shrink-0 rounded-lg border border-accent/40 px-3 py-1.5 text-xs text-accent disabled:opacity-40"
+                        disabled={!debtId || setRole.isPending}
+                        onClick={() => setRole.mutate({ role: "debt_issue", debt_id: debtId })}>ОК</button>
+                    </div>
+                  )}
+                  <button className="self-start rounded-lg border border-line px-3 py-1.5 text-xs text-dim disabled:opacity-40"
+                    disabled={setRole.isPending} onClick={() => setRole.mutate({ role: "cash" })}>
+                    Это снятие наличных
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <div className="mt-1 flex gap-2">
             {tx && <button className="rounded-lg border border-neg/40 px-3 py-2 text-sm text-neg" onClick={() => del.mutate()}>Удалить</button>}
             <button className="ml-auto rounded-lg border border-line px-3 py-2 text-sm text-dim" onClick={onClose}>Отмена</button>

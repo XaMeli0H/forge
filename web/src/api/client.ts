@@ -9,6 +9,7 @@ export type Tx = {
   id: string; account_id: string; amount_minor: number; currency: string;
   amount_base_minor: number; occurred_at: string; merchant: string; note: string;
   category_id: string | null; source: string; status: string; kind: string; debt_id: string | null;
+  offsets_transaction_id: string | null;
 };
 export type PocketT = { id: string; name: string; balance_minor: number; target_minor: number | null };
 export type DebtT = {

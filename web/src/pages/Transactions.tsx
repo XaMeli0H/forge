@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, type AccountT, type CategoryT, type Tx } from "../api/client";
+import { api, type AccountT, type CategoryT, type DebtT, type Tx } from "../api/client";
 import { groupByDay } from "../lib/dates";
 import { formatMinor } from "../lib/money";
 import { currentMonth } from "../lib/monthNav";
@@ -19,6 +19,7 @@ export default function Transactions() {
   });
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: () => api.get<AccountT[]>("/accounts") });
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api.get<CategoryT[]>("/categories") });
+  const debts = useQuery({ queryKey: ["debts"], queryFn: () => api.get<DebtT[]>("/debts") });
   const catMap = useMemo(() => new Map((cats.data ?? []).map(c => [c.id, c])), [cats.data]);
   const groups = useMemo(() => groupByDay(txs.data ?? []), [txs.data]);
 
@@ -52,7 +53,9 @@ export default function Transactions() {
 
       {modal && (
         <TxModal tx={modal === "new" ? null : modal} accounts={accounts.data ?? []}
-          cats={cats.data ?? []} onClose={() => setModal(null)}
+          cats={cats.data ?? []} recent={txs.data ?? []}
+          debts={(debts.data ?? []).filter(d => d.status === "open")}
+          onClose={() => setModal(null)}
           restricted={modal !== "new" && modal.kind !== "regular"} />
       )}
     </div>
