@@ -11,10 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import c24_rules
 from app import cash as cash_svc
 from app import pockets as pocket_svc
+from app import tx_roles
 from app.c24 import C24ParseError, C24Row, parse_c24_csv
 from app.db import get_session
 from app.dedupe import fingerprint
-from app.models import Account, Category, MerchantRule, Transaction
+from app.models import Account, Category, Debt, MerchantRule, Transaction
 
 router = APIRouter(prefix="/imports/c24", tags=["imports"])
 
@@ -146,17 +147,31 @@ async def preview(account_id: uuid.UUID, file: UploadFile, s: AsyncSession = Dep
             "unmapped": sorted(unmapped)}
 
 
-async def _apply_overrides(overrides_json: str, merchant_rules: dict, s: AsyncSession) -> dict:
-    """Применяет пользовательские категории. Возвращает {external_id: category_id} для этой
-    заливки; и запоминает правило по получателю (merchant_rule) для строк с learn=true
-    (переводы физлицам приходят с learn=false — их не запоминаем)."""
+async def _apply_overrides(
+    overrides_json: str, merchant_rules: dict, s: AsyncSession
+) -> tuple[dict, set[str], dict]:
+    """Применяет пользовательские категории. Возвращает
+    ({external_id: category_id}, {external_id пропущенных}, {external_id: роль}).
+    Роль — словарь {"role": ..., "anchor_external_id": ...}, применяется после
+    вставки: до неё у операций ещё нет id."""
     by_extid: dict[str, uuid.UUID] = {}
+    skipped: set[str] = set()
+    roles: dict[str, dict] = {}
     for ov in json.loads(overrides_json or "[]"):
+        extid = ov.get("external_id")
+        # skip/роль требуют external_id — без него нечего разносить по строкам;
+        # но «выучить» правило по получателю (learn) работает и без него (см. ниже).
+        if extid and ov.get("skip"):
+            skipped.add(extid)
+            continue
+        if extid and ov.get("role") in tx_roles.ROLES:
+            roles[extid] = {"role": ov["role"],
+                            "anchor_external_id": ov.get("anchor_external_id"),
+                            "debt_id": ov.get("debt_id")}
         try:
             cat_id = uuid.UUID(ov["category_id"])
         except (KeyError, ValueError, TypeError):
             continue
-        extid = ov.get("external_id")
         if extid:
             by_extid[extid] = cat_id
         if ov.get("learn") and ov.get("merchant"):
@@ -172,14 +187,15 @@ async def _apply_overrides(overrides_json: str, merchant_rules: dict, s: AsyncSe
                 s.add(MerchantRule(merchant_norm=mn, category_id=cat_id))
             merchant_rules[mn] = cat
     await s.flush()
-    return by_extid
+    return by_extid, skipped, roles
 
 
 @router.post("/commit")
 async def commit(account_id: uuid.UUID, file: UploadFile,
                  overrides: str = Form("[]"), s: AsyncSession = Depends(get_session)):
     acc, rows, cat_by_c24, other, merchant_rules = await _prepare(account_id, file, s)
-    override_by_extid = await _apply_overrides(overrides, merchant_rules, s)
+    override_by_extid, skipped_extids, role_by_extid = await _apply_overrides(
+        overrides, merchant_rules, s)
 
     main = _main_kontoname(rows)
     pocket_names = sorted({_kontoname(r) for r in rows} - {main, ""})
@@ -189,6 +205,8 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
         kn = _kontoname(row)
         target = acc if (kn == main or not kn) else pockets_by_name[kn]
         fp = _fp(target.id, row)
+        if fp in skipped_extids:
+            continue
         if fp in override_by_extid:
             cat = await s.get(Category, override_by_extid[fp]) or other
         else:
@@ -199,7 +217,8 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
     # Снятие в банкомате → парная запись на счёте «Наличные» (иначе деньги «исчезнут»).
     cash_values = []
     atm_rows = [r for r in rows
-                if c24_rules.is_atm(r.raw.get("Transaktionstyp", ""), r.c24_category or "")]
+                if c24_rules.is_atm(r.raw.get("Transaktionstyp", ""), r.c24_category or "")
+                and _fp(acc.id, r) not in skipped_extids]
     if atm_rows:
         cash = await cash_svc.get_or_create(s)
         for row in atm_rows:
@@ -231,6 +250,34 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
         if src and pair:
             src.matched_transaction_id = pair.id
             pair.matched_transaction_id = src.id
+
+    # Роли — вторым проходом: до вставки у операций нет id, цеплять компенсацию не к чему.
+    for extid, spec in role_by_extid.items():
+        tx = (await s.scalars(select(Transaction).where(
+            Transaction.external_id == extid))).first()
+        if not tx:
+            continue
+        if spec["role"] == "compensation":
+            anchor = (await s.scalars(select(Transaction).where(
+                Transaction.external_id == spec["anchor_external_id"]))).first()
+            if not anchor:
+                continue
+            if tx_roles.check_compensation(
+                    same_tx=anchor.id == tx.id, anchor_kind=anchor.kind,
+                    anchor_amount_minor=anchor.amount_minor, amount_minor=tx.amount_minor,
+                    anchor_currency=anchor.currency, currency=tx.currency):
+                # Некорректную разметку молча пропускаем: одна кривая строка не
+                # должна валить импорт остальных трёхсот.
+                continue
+            tx.kind, tx.offsets_transaction_id = "compensation", anchor.id
+            tx.category_id = anchor.category_id
+        elif spec["role"] == "debt_issue" and spec.get("debt_id"):
+            debt = await s.get(Debt, uuid.UUID(spec["debt_id"]))
+            if not debt or tx_roles.check_debt_issue(
+                    direction=debt.direction, amount_minor=tx.amount_minor,
+                    currency=tx.currency, debt_currency=debt.currency):
+                continue
+            tx.kind, tx.debt_id, tx.is_debt_issue = "debt", debt.id, True
 
     await s.commit()
     return {"inserted": inserted, "skipped": len(all_values) - inserted}
