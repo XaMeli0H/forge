@@ -286,3 +286,10 @@ class InvestmentOut(BaseModel):
         # Pydantic v2 по умолчанию отдаёт Decimal JSON-строкой ("3.5") — фронт
         # ждёт число (quantity — количество, не деньги; float здесь допустим).
         return float(q) if q is not None else None
+
+
+class MetricPatch(BaseModel):
+    title: str | None = None
+    my_value: str | None = None
+    rival_label: str | None = None
+    rival_value: str | None = None

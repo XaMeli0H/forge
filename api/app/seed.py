@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import SessionLocal
-from app.models import Account, Category
+from app.models import Account, Category, Metric
 
 ACCOUNTS = [("C24", "EUR", "bank"), ("Монобанк", "UAH", "bank"), ("Наличные", "EUR", "cash")]
 # c24_names — ТОЧНЫЕ строки колонки Kategorie реального экспорта C24
@@ -26,6 +26,16 @@ CATEGORIES: list[tuple[str, str, list[str]]] = [
     ("Уход за собой", "💈", ["Wellness & Beauty"]),
     ("Гадость", "🚬", []),
 ]
+# Стартовые метрики табло «ты против соперника» (§4.3): расходы день-к-дню
+# против прошлого месяца, норма сбережений против таргета, долги против нуля,
+# портфель против бенчмарка.
+METRICS = [
+    ("Расходы месяца", "€", "expenses_vs_prev_month", "prev_period",
+     "прошлый месяц", None, "lower_wins", 1),
+    ("Норма сбережений", "%", "savings_rate", "target", "таргет 20%", 20, "higher_wins", 2),
+    ("Долги", "€", "debt_burndown", "target", "ноль", 0, "lower_wins", 3),
+    ("Портфель", "%", "invest_vs_benchmark", "benchmark", "бенчмарк 8%", 8, "higher_wins", 4),
+]
 
 
 async def apply(s: AsyncSession) -> None:
@@ -38,6 +48,13 @@ async def apply(s: AsyncSession) -> None:
             existing.c24_names = c24  # идемпотентный upsert маппинга
         else:
             s.add(Category(name=name, icon=icon, c24_names=c24))
+    for title, unit, auto_kind, rival_kind, rival_label, rival_value, direction, order in METRICS:
+        existing = await s.scalar(select(Metric).where(Metric.title == title))
+        if existing:
+            continue
+        s.add(Metric(title=title, unit=unit, source="finance_auto", auto_kind=auto_kind,
+                     rival_kind=rival_kind, rival_label=rival_label,
+                     rival_value=rival_value, direction=direction, sort_order=order))
     await s.commit()
 
 
