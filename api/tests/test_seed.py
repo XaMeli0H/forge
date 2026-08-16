@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
-from app.models import Category
-from app.seed import CATEGORIES, apply
+from app.models import Category, Metric
+from app.seed import CATEGORIES, METRICS, apply
 
 
 def _spec(name: str) -> tuple[str, str, list[str]]:
@@ -50,3 +50,21 @@ async def test_new_categories_present(session) -> None:
     assert "Гадость" in by_name
     # своей категории в C24 нет — назначается вручную, дальше подхватит merchant_rule
     assert by_name["Гадость"].c24_names == []
+
+
+async def test_seed_metrics_idempotent_and_keyed_by_auto_kind(session) -> None:
+    await apply(session)
+    metrics = list(await session.scalars(select(Metric)))
+    assert len(metrics) == len(METRICS)
+
+    # Переименовали карточку через PATCH — идемпотентность сида держится
+    # на auto_kind, а не на title, иначе повторный прогон досоздал бы дубль
+    # под новым названием (title не уникален и меняется пользователем).
+    renamed = next(m for m in metrics if m.auto_kind == "debt_burndown")
+    renamed.title = "Мои долги"
+    await session.commit()
+
+    await apply(session)
+    metrics2 = list(await session.scalars(select(Metric)))
+    assert len(metrics2) == len(METRICS)
+    assert any(m.title == "Мои долги" for m in metrics2)

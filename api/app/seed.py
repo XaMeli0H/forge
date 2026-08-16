@@ -49,7 +49,10 @@ async def apply(s: AsyncSession) -> None:
         else:
             s.add(Category(name=name, icon=icon, c24_names=c24))
     for title, unit, auto_kind, rival_kind, rival_label, rival_value, direction, order in METRICS:
-        existing = await s.scalar(select(Metric).where(Metric.title == title))
+        # Ключ идемпотентности — auto_kind, а не title: PATCH /metrics/{id}
+        # разрешает переименовать карточку, и повторный деплой с поиском по
+        # title плодил бы дубли под новым названием.
+        existing = await s.scalar(select(Metric).where(Metric.auto_kind == auto_kind))
         if existing:
             continue
         s.add(Metric(title=title, unit=unit, source="finance_auto", auto_kind=auto_kind,
