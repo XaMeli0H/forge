@@ -59,7 +59,10 @@ def _main_kontoname(rows: list[C24Row]) -> str:
 
 
 def _kind(row: C24Row) -> str:
-    return "transfer" if c24_rules.is_transfer(row.raw.get("Transaktionstyp", "")) else "regular"
+    t = row.raw.get("Transaktionstyp", "")
+    if c24_rules.is_atm(t, row.c24_category or ""):
+        return "transfer"
+    return "transfer" if c24_rules.is_transfer(t) else "regular"
 
 
 def _fp(target_id: uuid.UUID, row: C24Row) -> str:
@@ -195,7 +198,8 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
 
     # Снятие в банкомате → парная запись на счёте «Наличные» (иначе деньги «исчезнут»).
     cash_values = []
-    atm_rows = [r for r in rows if c24_rules.is_atm(r.raw.get("Transaktionstyp", ""))]
+    atm_rows = [r for r in rows
+                if c24_rules.is_atm(r.raw.get("Transaktionstyp", ""), r.c24_category or "")]
     if atm_rows:
         cash = await cash_svc.get_or_create(s)
         for row in atm_rows:
@@ -215,5 +219,18 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
         stmt = pg_insert(Transaction).values(all_values).on_conflict_do_nothing(
             constraint="uq_tx_account_external").returning(Transaction.id)
         inserted = len((await s.execute(stmt)).all())
+
+    # Связываем ноги снятия взаимными ссылками: без них роль «наличные» потом
+    # нечем снять — парную запись не найти.
+    for row in atm_rows:
+        src_fp = _fp(acc.id, row)
+        src = (await s.scalars(select(Transaction).where(
+            Transaction.external_id == src_fp))).first()
+        pair = (await s.scalars(select(Transaction).where(
+            Transaction.external_id == src_fp + ":cash"))).first()
+        if src and pair:
+            src.matched_transaction_id = pair.id
+            pair.matched_transaction_id = src.id
+
     await s.commit()
     return {"inserted": inserted, "skipped": len(all_values) - inserted}

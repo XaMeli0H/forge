@@ -6,6 +6,7 @@ import re
 
 TRANSFER_TYPES: set[str] = {"Pocket-Umbuchung", "Sparen"}
 ATM_TYPE = "Bargeldabhebung"
+CASH_CATEGORY = "Bargeld"
 # Переводы физлицам: категория каждый раз разная (ресторан/развлечения/дом) — спрашиваем всегда.
 ALWAYS_ASK_TYPES: set[str] = {"SEPA-Überweisung", "Echtzeit-Überweisung"}
 
@@ -17,8 +18,11 @@ def is_transfer(transaktionstyp: str) -> bool:
     return transaktionstyp in TRANSFER_TYPES or transaktionstyp == ATM_TYPE
 
 
-def is_atm(transaktionstyp: str) -> bool:
-    return transaktionstyp == ATM_TYPE
+def is_atm(transaktionstyp: str, kategorie: str = "") -> bool:
+    """Вывод/внос наличных. C24 проводит его не только как Bargeldabhebung:
+    снятие в чужом банкомате приходит как Abbuchung, поэтому смотрим ещё и на
+    категорию — она у всех наличных операций одна."""
+    return transaktionstyp == ATM_TYPE or kategorie.strip() == CASH_CATEGORY
 
 
 def always_ask(transaktionstyp: str, amount_minor: int) -> bool:

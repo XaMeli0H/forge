@@ -21,6 +21,15 @@ def test_is_atm():
     assert not is_atm("Pocket-Umbuchung")
 
 
+def test_is_atm_by_category() -> None:
+    # C24 присылает вывод в наличные и под другим Transaktionstyp — опираемся
+    # ещё и на категорию, иначе -300 «Abbuchung» уедет в обычные траты.
+    assert is_atm("Abbuchung", "Bargeld")
+    assert is_atm("Bargeldabhebung", "")
+    assert not is_atm("Kartenzahlung", "Lebensmittel")
+    assert not is_atm("Abbuchung", "")
+
+
 def test_norm_merchant():
     assert norm_merchant("  Kiosk   Hugo ") == "kiosk hugo"
     assert norm_merchant("LIDL") == "lidl"

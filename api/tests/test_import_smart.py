@@ -105,3 +105,46 @@ async def test_person_transfer_always_asks(client, session):
     row = pv.json()["rows"][0]
     assert row["ask_always"] is True
     assert row["needs_category"] is True   # даже при наличии маппинга C24 — спрашиваем каждый раз
+
+
+CSV_CASH_BY_CATEGORY = HEADER + (
+    'Abbuchung,15.08.2026,,"-300,00 €",Deutsche Bank,,,,,096,C24 Smartkonto,Bargeld,,\n'
+)
+CSV_CASH_DEPOSIT = HEADER + (
+    'Bargeldeinzahlung,10.08.2026,,"120,00 €",C24,,,,,096,C24 Smartkonto,Bargeld,,\n'
+)
+
+
+async def test_abbuchung_with_bargeld_category_goes_to_cash(client, session):
+    acc = await _seed_c24(session)
+    cash = Account(name="Наличные", currency="EUR", kind="cash")
+    session.add(cash)
+    await session.commit()
+
+    r = await client.post(f"/imports/c24/commit?account_id={acc.id}",
+                          files=_file(CSV_CASH_BY_CATEGORY))
+    assert r.status_code == 200
+    cash_tx = list(await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash.id)))
+    assert len(cash_tx) == 1 and cash_tx[0].amount_minor == 30000
+    src = (await session.scalars(select(Transaction).where(
+        Transaction.account_id == acc.id))).first()
+    assert src.kind == "transfer"
+    # обе ноги связаны — иначе роль потом нечем снять
+    assert cash_tx[0].matched_transaction_id == src.id
+    assert src.matched_transaction_id == cash_tx[0].id
+
+
+async def test_cash_deposit_pairs_with_opposite_sign(client, session):
+    acc = await _seed_c24(session)
+    cash = Account(name="Наличные", currency="EUR", kind="cash")
+    session.add(cash)
+    await session.commit()
+
+    r = await client.post(f"/imports/c24/commit?account_id={acc.id}",
+                          files=_file(CSV_CASH_DEPOSIT))
+    assert r.status_code == 200
+    cash_tx = list(await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash.id)))
+    # деньги пришли на счёт из наличных → наличных стало меньше
+    assert len(cash_tx) == 1 and cash_tx[0].amount_minor == -12000
