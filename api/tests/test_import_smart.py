@@ -47,6 +47,26 @@ async def test_atm_becomes_cash_transfer(client, session):
     assert all(t.kind == "transfer" for t in txs if abs(t.amount_minor) == 19211)
 
 
+async def test_atm_reuses_seeded_cash_account(client, session):
+    """seed.py заводит «Наличные» с kind="cash". Снятие должно лечь на него,
+    а не создать второй одноимённый счёт (тогда деньги уходят в счёт-призрак).
+    Соседний тест этого не ловил: там «Наличных» до импорта нет вообще."""
+    acc = await _seed_c24(session)
+    cash = Account(name="Наличные", currency="EUR", kind="cash")
+    session.add(cash)
+    await session.commit()
+
+    r = await client.post(f"/imports/c24/commit?account_id={acc.id}", files=_file(CSV_MOVES))
+    assert r.status_code == 200
+
+    cash_accs = list(await session.scalars(select(Account).where(Account.name == "Наличные")))
+    assert len(cash_accs) == 1, f"ожидался один счёт «Наличные», стало {len(cash_accs)}"
+    assert cash_accs[0].id == cash.id
+    cash_tx = list(await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash.id)))
+    assert cash_tx and cash_tx[0].amount_minor == 5000
+
+
 async def test_moves_idempotent(client, session):
     acc = await _seed_c24(session)
     await client.post(f"/imports/c24/commit?account_id={acc.id}", files=_file(CSV_MOVES))

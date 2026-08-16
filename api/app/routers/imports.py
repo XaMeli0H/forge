@@ -95,13 +95,22 @@ def _tx_values(target: Account, row: C24Row, fp: str, category) -> dict:
 
 
 async def _get_or_create_cash(s: AsyncSession) -> Account:
-    """Счёт «Наличные» для парной записи снятия в банкомате."""
-    acc = (await s.scalars(select(Account).where(
-        Account.name == "Наличные", Account.kind == "bank"))).first()
-    if not acc:
-        acc = Account(name="Наличные", currency="EUR", kind="bank")
-        s.add(acc)
-        await s.flush()
+    """Счёт «Наличные» для парной записи снятия в банкомате.
+
+    Ищем по имени без привязки к конкретному kind: seed заводит этот счёт с
+    kind="cash", а прежний фильтр kind="bank" его не находил и на каждом
+    импорте заводил второй одноимённый счёт — снятия уходили в счёт-призрак,
+    а в списке счетов было две «Наличные». Копилки исключаем: одноимённая
+    копилка живёт внутри банковского счёта и наличными не является.
+    """
+    accs = list(await s.scalars(select(Account).where(
+        Account.name == "Наличные", Account.kind != "pocket")))
+    if accs:
+        # если по историческим причинам счетов несколько — берём «настоящий» кэш
+        return next((a for a in accs if a.kind == "cash"), accs[0])
+    acc = Account(name="Наличные", currency="EUR", kind="cash")
+    s.add(acc)
+    await s.flush()
     return acc
 
 
