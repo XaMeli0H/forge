@@ -519,7 +519,7 @@ async def test_manual_metric_is_returned_as_is(client, session) -> None:
     await session.commit()
 
     m = (await client.get("/metrics")).json()[0]
-    assert m["my_value"] == "82.0000" or m["my_value"].startswith("82")
+    assert m["my_value"] == "82.0000"      # Numeric(18,4) отдаётся строкой как есть
     assert m["is_green"] is False
 
 
@@ -751,12 +751,12 @@ git commit -m "feat(phase1): авто-метрики и ручка /metrics"
 ### Task 4: Стрик заходов
 
 **Files:**
-- Create: `api/app/streak.py`, `api/app/routers/visits.py`
+- Create: `api/app/daytime.py`, `api/app/streak.py`, `api/app/routers/visits.py`
 - Modify: `api/app/main.py`
 - Test: `api/tests/test_streak.py`, `api/tests/test_visits_api.py`
 
 **Interfaces:**
-- Produces: `streak.current(dates: list[date], today: date) -> int`, `streak.record(dates: list[date]) -> int`; `POST /visits/today` → `{"date": "YYYY-MM-DD", "streak_days": N, "record_days": R}`; `visits.USER_TZ = ZoneInfo("Europe/Berlin")`.
+- Produces: `daytime.USER_TZ = ZoneInfo("Europe/Berlin")`, `daytime.now() -> datetime`, `daytime.today() -> date` — единственное место, где определяется «сегодня» пользователя; Task 5 и Task 6 берут его отсюда. `streak.current(dates: list[date], today: date) -> int`, `streak.record(dates: list[date]) -> int`; `POST /visits/today` → `{"date": "YYYY-MM-DD", "streak_days": N, "record_days": R}`.
 
 - [ ] **Step 1: Написать падающий тест чистой логики**
 
@@ -854,7 +854,28 @@ def record(dates: list[date]) -> int:
 Run: `cd api && uv run pytest tests/test_streak.py -q`
 Expected: PASS (8 passed)
 
-- [ ] **Step 5: Написать падающий тест ручки**
+- [ ] **Step 5: Создать `api/app/daytime.py`**
+
+Единственное место, где определяется «сегодня» пользователя, — им же пользуются ходы дня (Task 5) и обязательства (Task 6):
+
+```python
+"""«Сегодня» пользователя. День считается в Europe/Berlin, а не в UTC:
+заход в 00:30 по Берлину — сегодняшний, а не вчерашний."""
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
+
+USER_TZ = ZoneInfo("Europe/Berlin")
+
+
+def now() -> datetime:      # вынесено для подмены в тестах
+    return datetime.now(timezone.utc)
+
+
+def today() -> date:
+    return now().astimezone(USER_TZ).date()
+```
+
+- [ ] **Step 6: Написать падающий тест ручки**
 
 `api/tests/test_visits_api.py`:
 
@@ -863,12 +884,12 @@ from datetime import date
 
 from sqlalchemy import select
 
+from app import daytime
 from app.models import DailyVisit
-from app.routers import visits
 
 
 def _freeze(monkeypatch, d: date) -> None:
-    monkeypatch.setattr(visits, "_today", lambda: d)
+    monkeypatch.setattr(daytime, "today", lambda: d)
 
 
 async def test_first_visit_starts_streak(client, session, monkeypatch) -> None:
@@ -905,50 +926,35 @@ async def test_record_survives_broken_streak(client, session, monkeypatch) -> No
 async def test_day_is_counted_in_user_timezone(client, session, monkeypatch) -> None:
     """23:30 UTC 15 августа — это уже 16-е в Берлине, день должен смениться."""
     from datetime import datetime, timezone
-    monkeypatch.setattr(visits, "_now",
+    monkeypatch.setattr(daytime, "now",
                         lambda: datetime(2026, 8, 15, 23, 30, tzinfo=timezone.utc))
     r = await client.post("/visits/today")
     assert r.json()["date"] == "2026-08-16"
 ```
 
-- [ ] **Step 6: Убедиться, что тест падает**
+- [ ] **Step 7: Убедиться, что тест падает**
 
 Run: `cd api && uv run pytest tests/test_visits_api.py -q`
 Expected: FAIL — `ModuleNotFoundError: No module named 'app.routers.visits'`
 
-- [ ] **Step 7: Реализовать `api/app/routers/visits.py`**
+- [ ] **Step 8: Реализовать `api/app/routers/visits.py`**
 
 ```python
-from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
-
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import streak
+from app import daytime, streak
 from app.db import get_session
 from app.models import DailyVisit
 
 router = APIRouter(prefix="/visits", tags=["visits"])
 
-# День пользователя — не UTC: заход в 00:30 по Берлину должен считаться
-# сегодняшним, а не вчерашним.
-USER_TZ = ZoneInfo("Europe/Berlin")
-
-
-def _now() -> datetime:    # вынесено для подмены в тестах
-    return datetime.now(timezone.utc)
-
-
-def _today() -> date:      # вынесено для подмены в тестах
-    return _now().astimezone(USER_TZ).date()
-
 
 @router.post("/today")
 async def visit_today(s: AsyncSession = Depends(get_session)) -> dict:
-    today = _today()
+    today = daytime.today()
     # ON CONFLICT DO NOTHING: Пульт дёргает ручку при каждом открытии,
     # второй заход за день не должен падать на первичном ключе.
     await s.execute(insert(DailyVisit).values(date=today).on_conflict_do_nothing())
@@ -961,15 +967,15 @@ async def visit_today(s: AsyncSession = Depends(get_session)) -> dict:
 
 В `api/app/main.py` — импорт `visits` и `app.include_router(visits.router, dependencies=[Depends(require_user)])`.
 
-- [ ] **Step 8: Прогнать тесты**
+- [ ] **Step 9: Прогнать тесты**
 
 Run: `cd api && uv run pytest tests/test_streak.py tests/test_visits_api.py -q`
 Expected: PASS (13 passed)
 
-- [ ] **Step 9: Коммит**
+- [ ] **Step 10: Коммит**
 
 ```bash
-git add api/app/streak.py api/app/routers/visits.py api/app/main.py api/tests/test_streak.py api/tests/test_visits_api.py
+git add api/app/daytime.py api/app/streak.py api/app/routers/visits.py api/app/main.py api/tests/test_streak.py api/tests/test_visits_api.py
 git commit -m "feat(phase1): стрик заходов в таймзоне пользователя"
 ```
 
@@ -983,30 +989,10 @@ git commit -m "feat(phase1): стрик заходов в таймзоне по�
 - Test: `api/tests/test_moves_api.py`
 
 **Interfaces:**
-- Consumes: `visits._today` — ход дня живёт в той же таймзоне, что и стрик; импортировать `from app.routers.visits import USER_TZ` нельзя (циклы) — вынести `_today()` в `api/app/daytime.py` и переиспользовать в обоих роутерах.
+- Consumes: `daytime.today()` и `daytime.now()` из Task 4 — ход дня живёт в той же таймзоне, что и стрик.
 - Produces: `GET /moves/today` → `MoveOut | null`; `POST /moves` `{goal_id, title}` → `MoveOut` (409, если ход на сегодня уже есть); `POST /moves/{id}/done` → `MoveOut`; `DELETE /moves/{id}`. `MoveOut = {id, date, goal_id, goal_title, goal_week_target, goal_year_vision, title, done, done_at}` — цепочка §4.2 отдаётся вместе с ходом, чтобы Пульт не делал второй запрос.
 
-- [ ] **Step 1: Вынести общий «сегодня» в `api/app/daytime.py`**
-
-```python
-"""Единственное место, где определяется «сегодня» пользователя."""
-from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
-
-USER_TZ = ZoneInfo("Europe/Berlin")
-
-
-def now() -> datetime:      # вынесено для подмены в тестах
-    return datetime.now(timezone.utc)
-
-
-def today() -> date:
-    return now().astimezone(USER_TZ).date()
-```
-
-`api/app/routers/visits.py` переписать на `from app import daytime`, заменив `_now`/`_today` на `daytime.now`/`daytime.today`; в `api/tests/test_visits_api.py` подменять `daytime.now`/`daytime.today` вместо `visits._now`/`visits._today`.
-
-- [ ] **Step 2: Написать падающий тест**
+- [ ] **Step 1: Написать падающий тест**
 
 `api/tests/test_moves_api.py`:
 
@@ -1088,12 +1074,12 @@ async def test_move_requires_existing_goal(client, session, monkeypatch) -> None
     assert r.status_code == 404
 ```
 
-- [ ] **Step 3: Убедиться, что тест падает**
+- [ ] **Step 2: Убедиться, что тест падает**
 
 Run: `cd api && uv run pytest tests/test_moves_api.py -q`
 Expected: FAIL — 404 на `/moves/today`
 
-- [ ] **Step 4: Реализовать `api/app/routers/moves.py`**
+- [ ] **Step 3: Реализовать `api/app/routers/moves.py`**
 
 ```python
 import uuid
@@ -1173,15 +1159,15 @@ class MoveIn(BaseModel):
 
 В `api/app/main.py` — импорт `moves` и регистрация роутера.
 
-- [ ] **Step 5: Прогнать тесты**
+- [ ] **Step 4: Прогнать тесты**
 
 Run: `cd api && uv run pytest tests/test_moves_api.py tests/test_visits_api.py -q`
 Expected: PASS
 
-- [ ] **Step 6: Коммит**
+- [ ] **Step 5: Коммит**
 
 ```bash
-git add api/app/daytime.py api/app/routers/moves.py api/app/routers/visits.py api/app/schemas.py api/app/main.py api/tests/
+git add api/app/routers/moves.py api/app/schemas.py api/app/main.py api/tests/
 git commit -m "feat(phase1): ход дня с цепочкой до цели года"
 ```
 
@@ -1195,7 +1181,7 @@ git commit -m "feat(phase1): ход дня с цепочкой до цели г�
 - Test: `api/tests/test_obligations_api.py`
 
 **Interfaces:**
-- Produces: `GET /obligations` → `{active: [...], released: [...], count: N, limit: 5, over_limit: bool}`; `POST /obligations` `{title, force?: bool}` → 201 либо **409** с телом `{"detail": "перегруз", "active": [{id,title}], "limit": 5}`; `POST /obligations/{id}/release`; `POST /obligations/{id}/restore`.
+- Produces: `GET /obligations` → `{active: [...], released: [...], count: N, limit: 5, over_limit: bool}`; `POST /obligations` `{title, force?: bool}` → 201 либо **409** с телом `{"detail": {"message": "перегруз — что снимешь?", "active": [{id,title}], "limit": 5}}`; `POST /obligations/{id}/release`; `POST /obligations/{id}/restore`.
 
 - [ ] **Step 1: Написать падающий тест**
 
@@ -1386,7 +1372,7 @@ git commit -m "feat(phase1): обязательства с лимитом 5 на
 ### Task 7: Каскад и фильтр 4 вопросов в целях
 
 **Files:**
-- Modify: `api/app/routers/goals.py`, `api/app/schemas.py`, `api/app/goals_calc.py`
+- Modify: `api/app/routers/goals.py`, `api/app/schemas.py`, `api/app/goals_calc.py`, `web/src/api/client.ts`, `web/src/pages/Goals.tsx`, `web/src/pages/Pult.tsx`
 - Test: `api/tests/test_goals_filter.py`, `api/tests/test_goals.py` (правка существующих ожиданий)
 
 **Interfaces:**
@@ -1575,10 +1561,30 @@ _FILTER_LABELS = {
 Run: `cd api && uv run pytest tests/test_goals_filter.py tests/test_goals.py tests/test_goals_calc.py -q`
 Expected: PASS. Существующие тесты целей, ожидающие обязательный `target_minor`, поправить на новый контракт — но **не ослаблять** проверки прогресса.
 
-- [ ] **Step 7: Коммит**
+- [ ] **Step 7: Поправить фронт под новый контракт, чтобы ветка не осталась сломанной**
+
+Полноценный UI целей делает Task 11, но контракт меняется здесь — значит здесь же фронт должен перестать врать. В `web/src/api/client.ts` тип `GoalT`:
+
+```ts
+export type GoalT = {
+  id: string; title: string; target_minor: number | null; currency: string;
+  due_date: string | null; pocket_id: string | null; pocket_name: string | null;
+  saved_minor: number; status: string; note: string;
+  pct: number | null; remaining_minor: number | null; days_left: number | null;
+  sphere: string; year_vision: string; quarter_milestone: string; week_target: string;
+  alt_paths: string[]; out_of_filter: boolean; stale: boolean;
+};
+```
+
+В `web/src/pages/Goals.tsx` и `web/src/pages/Pult.tsx` прогресс-бар и подпись с процентами рендерить только при `g.pct !== null`; у цели без денежного таргета вместо полосы показывать `g.week_target || g.year_vision`.
+
+Run: `cd web && npx tsc --noEmit && npx vitest run && npm run build`
+Expected: всё зелёное.
+
+- [ ] **Step 8: Коммит**
 
 ```bash
-git add api/app/routers/goals.py api/app/schemas.py api/app/goals_calc.py api/tests/
+git add api/app/routers/goals.py api/app/schemas.py api/app/goals_calc.py api/tests/ web/src/api/client.ts web/src/pages/Goals.tsx web/src/pages/Pult.tsx
 git commit -m "feat(phase1): каскад целей и фильтр 4 вопросов"
 ```
 
@@ -1713,7 +1719,6 @@ export default function Finance() {
           <Route path="import" element={<ImportC24 />} />
         </Route>
         <Route path="/goals" element={<Goals />} />
-        <Route path="/obligations" element={<Obligations />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/calibrate" element={<Calibrate />} />
         {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
