@@ -221,14 +221,26 @@ async def _clear_role(s: AsyncSession, tx: Transaction) -> None:
     счёте «Наличные» — иначе можно снести ногу обычного перевода между счетами."""
     if tx.matched_transaction_id:
         pair = await s.get(Transaction, tx.matched_transaction_id)
-        cash = await cash_svc.get_or_create(s)
-        if pair and pair.account_id == cash.id:
+        cash = await cash_svc.find(s)
+        if pair and cash and pair.account_id == cash.id:
             pair.matched_transaction_id = None
             tx.matched_transaction_id = None
             await s.flush()
             await s.delete(pair)
     tx.kind, tx.debt_id, tx.is_debt_issue = "regular", None, False
     tx.offsets_transaction_id = None
+
+
+async def _guard_role_target(s: AsyncSession, tx: Transaction) -> None:
+    """Операции, которых роль не касается: возврат по долгу (сценарий
+    link-debt/unlink-debt, не роли) и парная нога на счёте «Наличные» саму себя
+    ролью не помечают — иначе рвётся синхронизация с банковской стороной."""
+    if tx.debt_id and not tx.is_debt_issue:
+        raise HTTPException(
+            400, "операция привязана к долгу как возврат — снимите привязку на странице Долгов")
+    cash = await cash_svc.find(s)
+    if cash and tx.account_id == cash.id:
+        raise HTTPException(400, "роль ставится на банковской операции, а не на её паре в наличных")
 
 
 @router.post("/{tx_id}/role", response_model=TxOut)
@@ -238,6 +250,7 @@ async def set_role(
     tx = await s.get(Transaction, tx_id)
     if not tx:
         raise HTTPException(404, "операция не найдена")
+    await _guard_role_target(s, tx)
     if body.role not in tx_roles.ROLES:
         raise HTTPException(400, "неизвестная роль операции")
 
@@ -278,8 +291,10 @@ async def set_role(
         err = tx_roles.check_cash(amount_minor=tx.amount_minor)
         if err:
             raise HTTPException(400, err)
-        await _clear_role(s, tx)
         acc = await cash_svc.get_or_create(s)
+        if tx.currency != acc.currency:
+            raise HTTPException(400, "снятие наличных поддержано только для счетов в валюте наличных")
+        await _clear_role(s, tx)
         pair = Transaction(
             account_id=acc.id, amount_minor=-tx.amount_minor, currency=acc.currency,
             amount_base_minor=-tx.amount_base_minor, occurred_at=tx.occurred_at,
@@ -303,6 +318,7 @@ async def unset_role(
     tx = await s.get(Transaction, tx_id)
     if not tx:
         raise HTTPException(404, "операция не найдена")
+    await _guard_role_target(s, tx)
     await _clear_role(s, tx)
     await s.commit()
     await s.refresh(tx)

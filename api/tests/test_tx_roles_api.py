@@ -158,3 +158,66 @@ async def test_unknown_role_and_missing_tx(client, session) -> None:
     assert (await client.post(f"/transactions/{bad}/role",
                               json={"role": "cash"})).status_code == 404
     assert (await client.delete(f"/transactions/{bad}/role")).status_code == 404
+
+
+async def test_role_rejects_debt_repayment_leg(client, session) -> None:
+    acc = await _acc(session)
+    d = Debt(direction="lent", counterparty="Виктор", amount_minor=15000,
+             currency="EUR", issued_at=datetime.now(timezone.utc).date(),
+             status="closed")
+    session.add(d)
+    await session.flush()
+    # возврат по долгу: kind="debt", is_debt_issue=False (сценарий link-debt)
+    tx = await _tx(session, acc, 15000, kind="debt", debt_id=d.id)
+    await session.commit()
+
+    r = await client.post(f"/transactions/{tx.id}/role", json={"role": "cash"})
+    assert r.status_code == 400
+    r = await client.delete(f"/transactions/{tx.id}/role")
+    assert r.status_code == 400
+    assert (await session.get(Debt, d.id)).status == "closed"
+
+
+async def test_cash_role_rejects_currency_mismatch(client, session) -> None:
+    acc = await _acc(session, name="Монобанк", currency="UAH")
+    await _acc(session, name="Наличные", kind="cash")  # EUR по умолчанию
+    tx = await _tx(session, acc, -300000)
+    await session.commit()
+
+    r = await client.post(f"/transactions/{tx.id}/role", json={"role": "cash"})
+    assert r.status_code == 400
+    assert list(await session.scalars(
+        select(Transaction).where(Transaction.account_id != acc.id))) == []
+
+
+async def test_role_rejects_cash_leg_itself(client, session) -> None:
+    acc = await _acc(session)
+    cash = await _acc(session, name="Наличные", kind="cash")
+    tx = await _tx(session, acc, -30000)
+    await session.commit()
+    await client.post(f"/transactions/{tx.id}/role", json={"role": "cash"})
+    pair = (await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash.id))).one()
+
+    r = await client.post(f"/transactions/{pair.id}/role", json={"role": "cash"})
+    assert r.status_code == 400
+    r = await client.delete(f"/transactions/{pair.id}/role")
+    assert r.status_code == 400
+
+
+async def test_patch_compensation_allows_only_note(client, session) -> None:
+    acc = await _acc(session)
+    cat = Category(name="Другое", icon="❓")
+    session.add(cat)
+    await session.flush()
+    anchor = await _tx(session, acc, -4500)
+    comp = await _tx(session, acc, 4000)
+    await session.commit()
+    await client.post(f"/transactions/{comp.id}/role", json={
+        "role": "compensation", "offsets_transaction_id": str(anchor.id)})
+
+    r = await client.patch(f"/transactions/{comp.id}", json={"category_id": str(cat.id)})
+    assert r.status_code == 400
+    r = await client.patch(f"/transactions/{comp.id}", json={"note": "правка заметки"})
+    assert r.status_code == 200 and r.json()["note"] == "правка заметки"
+
