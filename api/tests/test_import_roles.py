@@ -15,6 +15,8 @@ CSV = HEADER + (
     'Echtzeit-Überweisung,02.08.2026,,"40,00 €",Roman Antsupov,,,,,096,C24 Smartkonto,Weitere Einnahmen,,\n'
     'Echtzeit-Überweisung,01.08.2026,,"-150,00 €",Maria Gheorghita,,,,,096,C24 Smartkonto,Weitere Ausgaben,,\n'
 )
+# Перевод в копилку: kind="transfer", в «потрачено» не входит — роль на него ставить нельзя.
+POCKET_ROW = 'Pocket-Umbuchung,03.08.2026,,"25,00 €",Sparen Pocket,,,,,096,C24 Smartkonto,,,\n'
 
 
 def _file(csv: str):
@@ -46,7 +48,10 @@ async def test_skip_excludes_row(client, session) -> None:
     assert merchants == {"Alte Kantine", "Roman Antsupov"}
 
 
-async def test_skip_survives_reimport(client, session) -> None:
+async def test_skip_applies_on_every_import_that_repeats_it(client, session) -> None:
+    # Персистентности разметки нет: «пропустить» живёт только в теле запроса и
+    # действует на ту заливку, в которой передан. Здесь skip передан оба раза —
+    # тест держит дедупликацию остальных строк, а не память о пропуске.
     acc = await _acc(session)
     ids = await _extids(client, acc)
     overrides = json.dumps([{"external_id": ids["Maria Gheorghita"], "skip": True}])
@@ -57,6 +62,22 @@ async def test_skip_survives_reimport(client, session) -> None:
     merchants = [t.merchant for t in await session.scalars(select(Transaction))]
     assert merchants.count("Alte Kantine") == 1
     assert "Maria Gheorghita" not in merchants
+
+
+async def test_skip_is_not_remembered_on_next_import(client, session) -> None:
+    # Честная фиксация текущего поведения: во второй заливке без overrides
+    # пропущенная строка приходит и попадает в базу.
+    acc = await _acc(session)
+    ids = await _extids(client, acc)
+    overrides = json.dumps([{"external_id": ids["Maria Gheorghita"], "skip": True}])
+    r1 = await client.post(f"/imports/c24/commit?account_id={acc.id}",
+                           files=_file(CSV), data={"overrides": overrides})
+    assert r1.json()["inserted"] == 2
+    r2 = await client.post(f"/imports/c24/commit?account_id={acc.id}", files=_file(CSV))
+    assert r2.status_code == 200 and r2.json()["inserted"] == 1
+    merchants = [t.merchant for t in await session.scalars(select(Transaction))]
+    assert merchants.count("Maria Gheorghita") == 1
+    assert merchants.count("Alte Kantine") == 1
 
 
 async def test_compensation_role_from_import(client, session) -> None:
@@ -121,6 +142,28 @@ async def test_role_for_extid_outside_this_import_is_ignored(client, session) ->
     kinds = {t.merchant: t.kind for t in await session.scalars(select(Transaction))}
     assert kinds == {"Alte Kantine": "regular", "Roman Antsupov": "regular",
                       "Maria Gheorghita": "regular"}
+
+
+async def test_role_not_applied_to_transfer_row(client, session) -> None:
+    # Копилочный перевод уже исключён из «потрачено»; роль поверх него превратила бы
+    # его в компенсацию и начала вычитать внутреннее перемещение из трат.
+    acc = await _acc(session)
+    csv = CSV + POCKET_ROW
+    p = (await client.post(f"/imports/c24/preview?account_id={acc.id}",
+                           files=_file(csv))).json()
+    ids = {r["merchant"]: r["external_id"] for r in p["rows"]}
+    overrides = json.dumps([{
+        "external_id": ids["Sparen Pocket"], "role": "compensation",
+        "anchor_external_id": ids["Alte Kantine"],
+    }])
+    r = await client.post(f"/imports/c24/commit?account_id={acc.id}",
+                          files=_file(csv), data={"overrides": overrides})
+    assert r.status_code == 200
+
+    tx = (await session.scalars(select(Transaction).where(
+        Transaction.merchant == "Sparen Pocket"))).first()
+    assert tx.kind == "transfer"
+    assert tx.offsets_transaction_id is None
 
 
 async def test_debt_issue_role_from_import(client, session) -> None:

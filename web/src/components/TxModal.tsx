@@ -54,16 +54,22 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
     mutationFn: () => api.del(`/transactions/${tx!.id}/role`),
     onSuccess: done, onError: (e: Error) => setErr(e.message),
   });
-  // Якорем может быть только трата в той же валюте; сама операция в список не идёт.
-  const anchors = recent.filter(t => t.amount_minor < 0 && t.currency === tx?.currency && t.id !== tx?.id);
+  // Якорем может быть только обычная трата в той же валюте; сама операция в список
+  // не идёт. Переводы, снятия наличных и долговые операции бэкенд отобьёт — не предлагаем.
+  const anchors = recent.filter(t => t.kind === "regular" && t.amount_minor < 0
+    && t.currency === tx?.currency && t.id !== tx?.id);
   const hasRole = !!tx?.role;
+  // У компенсации категорию ведёт якорь: править её нечем, «Сохранить» дало бы 400.
+  const isCompensation = tx?.role === "compensation";
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center" onClick={onClose}>
       <div className="w-full max-w-md rounded-t-2xl border border-line bg-srf-over p-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-h-[90dvh] overflow-y-auto md:rounded-2xl" onClick={e => e.stopPropagation()}>
         <h2 className="mb-3 text-base font-semibold">{tx ? "Операция" : "Новая операция"}</h2>
-        {restricted && <p className="mb-2 text-xs text-dim">Перевод/долговая операция — доступна только категория.</p>}
+        {isCompensation
+          ? <p className="mb-2 text-xs text-dim">Компенсация — категорию ведёт трата-якорь. Чтобы править вручную, снимите роль.</p>
+          : restricted && <p className="mb-2 text-xs text-dim">Перевод/долговая операция — доступна только категория.</p>}
         <div className="flex flex-col gap-2.5">
           <div className="flex gap-2">
             <button disabled={restricted} className={`flex-1 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50 ${isExpense ? "border-neg/50 text-neg" : "border-line text-dim"}`} onClick={() => setExpense(true)}>Расход</button>
@@ -75,7 +81,7 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
           </select>
           <input className={field} type="date" value={date} onChange={e => setDate(e.target.value)} disabled={restricted} />
           <input className={field} placeholder="Контрагент" value={merchant} onChange={e => setMerchant(e.target.value)} disabled={restricted} />
-          <select className={field} value={categoryId} onChange={e => setCategoryId(e.target.value)}>
+          <select className={field} value={categoryId} onChange={e => setCategoryId(e.target.value)} disabled={isCompensation}>
             <option value="">Без категории</option>
             {cats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
           </select>
@@ -132,7 +138,9 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
           <div className="mt-1 flex gap-2">
             {tx && <button className="rounded-lg border border-neg/40 px-3 py-2 text-sm text-neg" onClick={() => del.mutate()}>Удалить</button>}
             <button className="ml-auto rounded-lg border border-line px-3 py-2 text-sm text-dim" onClick={onClose}>Отмена</button>
-            <button className="rounded-lg bg-accent-dim px-4 py-2 text-sm font-semibold text-accent" onClick={() => save.mutate()}>Сохранить</button>
+            {!isCompensation && (
+              <button className="rounded-lg bg-accent-dim px-4 py-2 text-sm font-semibold text-accent" onClick={() => save.mutate()}>Сохранить</button>
+            )}
           </div>
         </div>
       </div>

@@ -1,4 +1,5 @@
-from datetime import date
+import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -81,8 +82,36 @@ async def test_delete_cascades_issue_keeps_returns(client, session) -> None:
     assert (await client.get("/debts")).json() == []
 
 
+async def test_delete_keeps_imported_issue_and_balance(client, session) -> None:
+    # Основной сценарий спеки: долг заведён без счёта, ролью «выдача долга» помечена
+    # настоящая строка выписки. Удаление долга не должно уносить банковскую операцию.
+    acc = await _acc(session)
+    d = (await client.post("/debts", json={
+        "direction": "lent", "counterparty": "Мария", "amount_minor": 15000,
+        "currency": "EUR", "issued_at": "2026-08-01"})).json()
+    assert d["account_id"] is None
+    tx = Transaction(
+        account_id=uuid.UUID(acc), amount_minor=-15000, currency="EUR",
+        amount_base_minor=-15000, occurred_at=datetime(2026, 8, 1, 12, tzinfo=timezone.utc),
+        merchant="Maria Gheorghita", source="csv_c24", external_id="fp-maria")
+    session.add(tx)
+    await session.commit()
+    r = await client.post(f"/transactions/{tx.id}/role",
+                          json={"role": "debt_issue", "debt_id": d["id"]})
+    assert r.status_code == 200 and r.json()["kind"] == "debt"
+
+    assert (await client.delete(f"/debts/{d['id']}")).status_code == 204
+    got = await session.get(Transaction, tx.id)
+    assert got is not None
+    await session.refresh(got)
+    assert got.kind == "regular" and got.debt_id is None and got.is_debt_issue is False
+    # баланс счёта не изменился: операция осталась на месте
+    assert (await session.scalar(select(func.sum(Transaction.amount_minor)).where(
+        Transaction.account_id == uuid.UUID(acc)))) == -15000
+    assert (await client.get("/debts")).json() == []
+
+
 async def test_unknown_account_404(client, session) -> None:
-    import uuid
     r = await client.post("/debts", json={
         "direction": "lent", "counterparty": "X", "amount_minor": 100,
         "currency": "EUR", "issued_at": "2026-08-02", "account_id": str(uuid.uuid4())})

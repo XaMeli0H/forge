@@ -79,7 +79,12 @@ export default function ImportC24() {
   return (
     <div className="p-4 md:p-6">
       <h1 className="mb-1 text-lg font-semibold">Импорт C24</h1>
-      <p className="mb-4 text-sm text-dim">C24 → Transaktionen → экспорт CSV, залей файл (с телефона или Mac). Повторная загрузка безопасна.</p>
+      <p className="mb-4 text-sm text-dim">
+        C24 → Transaktionen → экспорт CSV, залей файл (с телефона или Mac).
+        Повторная загрузка не задваивает уже импортированное, но пометки «пропустить»
+        и выбор якоря действуют только на текущую заливку — при повторной загрузке
+        их надо проставить заново.
+      </p>
 
       <div className="flex w-full max-w-xl flex-col gap-3">
         <label className="text-xs text-dim">
@@ -132,7 +137,9 @@ export default function ImportC24() {
                     onChange={e => setAnchorOf(a => ({ ...a, [r.external_id ?? ""]: e.target.value }))}>
                     <option value="">не компенсация</option>
                     {preview.rows
-                      .filter(a => a.amount_minor < 0 && a.external_id)
+                      /* якорем бэкенд принимает только обычную трату — переводы и
+                         снятия наличных в список не предлагаем */
+                      .filter(a => a.amount_minor < 0 && a.external_id && a.kind === "regular")
                       .map(a => (
                         <option key={a.external_id} value={a.external_id ?? ""}>
                           {a.booked.slice(5)} · {a.merchant} · {formatMinor(a.amount_minor, currency)}

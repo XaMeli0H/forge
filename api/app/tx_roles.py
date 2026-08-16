@@ -10,8 +10,10 @@ def check_compensation(*, same_tx: bool, anchor_kind: str, anchor_amount_minor: 
                        amount_minor: int, anchor_currency: str, currency: str) -> str | None:
     if same_tx:
         return "нельзя привязать операцию к самой себе"
-    if anchor_kind == "compensation":
-        return "якорем не может быть другая компенсация"
+    if anchor_kind != "regular":
+        # Переводы, снятия наличных, долговые операции и другие компенсации в
+        # «потрачено» не входили — гасить их нечем, иначе трат станет меньше ни за что.
+        return "якорем может быть только обычная трата"
     if currency != anchor_currency:
         return "валюта компенсации не совпадает с валютой траты"
     if amount_minor <= 0:

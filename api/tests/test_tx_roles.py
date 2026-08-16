@@ -23,6 +23,13 @@ def test_compensation_rejects_compensation_as_anchor() -> None:
     assert _comp(anchor_kind="compensation") is not None
 
 
+def test_compensation_rejects_non_regular_anchor() -> None:
+    # Перевод/снятие наличных и долговая операция в «потрачено» не входили —
+    # компенсировать их нечем.
+    assert _comp(anchor_kind="transfer") is not None
+    assert _comp(anchor_kind="debt") is not None
+
+
 def test_compensation_rejects_currency_mismatch() -> None:
     assert _comp(currency="UAH") is not None
 

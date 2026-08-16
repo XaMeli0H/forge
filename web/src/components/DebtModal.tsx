@@ -124,7 +124,7 @@ export default function DebtModal({ debt, onClose }: {
             )}
             {debt && (
               <button className="rounded-lg border border-neg/40 px-3 py-2 text-sm text-neg" disabled={del.isPending}
-                onClick={() => { if (confirm("Удалить долг? Операция выдачи удалится, возвраты останутся.")) del.mutate(); }}>Удалить</button>
+                onClick={() => { if (confirm("Удалить долг? Созданная приложением операция выдачи удалится; импортированные из выписки строки и возвраты останутся и просто отвяжутся.")) del.mutate(); }}>Удалить</button>
             )}
             <button className="ml-auto rounded-lg border border-line px-3 py-2 text-sm text-dim" onClick={onClose}>Отмена</button>
             <button className="rounded-lg bg-accent-dim px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40"

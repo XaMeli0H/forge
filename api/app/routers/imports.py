@@ -201,7 +201,9 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
     pocket_names = sorted({_kontoname(r) for r in rows} - {main, ""})
     pockets_by_name = {n: await pocket_svc.get_or_create(s, acc.id, n) for n in pocket_names}
     values = []
-    run_fps: set[str] = set()  # отпечатки строк ЭТОЙ заливки — роли применяем только среди них
+    # отпечаток → строка ЭТОЙ заливки: роли применяем только среди них, и сама
+    # строка нужна, чтобы отличить обычную трату от перевода/снятия наличных
+    row_by_fp: dict[str, C24Row] = {}
     for row in rows:
         kn = _kontoname(row)
         target = acc if (kn == main or not kn) else pockets_by_name[kn]
@@ -214,7 +216,7 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
             cat, _ = _resolve(row, cat_by_c24, merchant_rules)
             cat = cat or other
         values.append(_tx_values(target, row, fp, cat))
-        run_fps.add(fp)
+        row_by_fp[fp] = row
 
     # Снятие в банкомате → парная запись на счёте «Наличные» (иначе деньги «исчезнут»).
     cash_values = []
@@ -259,7 +261,12 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
         # и Transaction.external_id == extid для чужого/битого extid ничего не
         # найдёт, а вот extid не из ЭТОЙ заливки может случайно совпасть с чужой
         # строкой другого импорта. Сверяемся с отпечатками именно этого прогона.
-        if extid not in run_fps:
+        if extid not in row_by_fp:
+            continue
+        # Роль ставится только на обычную трату: у копилочного перевода
+        # (Pocket-Umbuchung/Sparen) и у взноса наличных уже своя механика — роль
+        # поверх неё сломала бы и «потрачено», и связь с парной ногой.
+        if _kind(row_by_fp[extid]) != "regular":
             continue
         tx = (await s.scalars(select(Transaction).where(
             Transaction.external_id == extid))).first()
@@ -267,7 +274,7 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
             continue
         if spec["role"] == "compensation":
             anchor_ext = spec.get("anchor_external_id")
-            if not anchor_ext or anchor_ext not in run_fps:
+            if not anchor_ext or anchor_ext not in row_by_fp:
                 continue
             anchor = (await s.scalars(select(Transaction).where(
                 Transaction.external_id == anchor_ext))).first()

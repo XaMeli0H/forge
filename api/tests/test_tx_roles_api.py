@@ -66,6 +66,48 @@ async def test_compensation_validation(client, session) -> None:
     assert r.status_code == 400
 
 
+async def test_compensation_rejects_transfer_anchor(client, session) -> None:
+    # Снятие наличных (kind="transfer") в «потрачено» не входило: разреши его
+    # якорем — и траты уменьшились бы ни за что.
+    acc = await _acc(session)
+    transfer = await _tx(session, acc, -30000, kind="transfer")
+    comp = await _tx(session, acc, 4000)
+    await session.commit()
+
+    r = await client.post(f"/transactions/{comp.id}/role", json={
+        "role": "compensation", "offsets_transaction_id": str(transfer.id)})
+    assert r.status_code == 400
+    got = await session.get(Transaction, comp.id)
+    await session.refresh(got)
+    assert got.kind == "regular" and got.offsets_transaction_id is None
+
+
+async def test_cash_role_switched_to_compensation_drops_cash_pair(client, session) -> None:
+    # Единственный путь, где смена роли обязана удалить парную ногу на «Наличных»:
+    # без этого на счёте наличных остались бы осиротевшие деньги.
+    acc = await _acc(session)
+    cash = await _acc(session, name="Наличные", kind="cash")
+    anchor = await _tx(session, acc, -4500)
+    tx = await _tx(session, acc, 4000)
+    await session.commit()
+
+    r = await client.post(f"/transactions/{tx.id}/role", json={"role": "cash"})
+    assert r.status_code == 200
+    pairs = list(await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash.id)))
+    assert len(pairs) == 1 and pairs[0].amount_minor == -4000
+
+    r = await client.post(f"/transactions/{tx.id}/role", json={
+        "role": "compensation", "offsets_transaction_id": str(anchor.id)})
+    assert r.status_code == 200 and r.json()["kind"] == "compensation"
+    assert list(await session.scalars(
+        select(Transaction).where(Transaction.account_id == cash.id))) == []
+    got = await session.get(Transaction, tx.id)
+    await session.refresh(got)
+    assert got.kind == "compensation" and got.matched_transaction_id is None
+    assert got.offsets_transaction_id == anchor.id
+
+
 async def test_debt_issue_role(client, session) -> None:
     acc = await _acc(session)
     d = Debt(direction="lent", counterparty="Виктор", amount_minor=15000,

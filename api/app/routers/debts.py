@@ -95,16 +95,23 @@ async def delete_debt(debt_id: uuid.UUID, s: AsyncSession = Depends(get_session)
     d = await s.get(Debt, debt_id)
     if not d:
         raise HTTPException(404, "долг не найден")
-    issue = await s.scalar(select(Transaction).where(
-        Transaction.debt_id == debt_id, Transaction.is_debt_issue.is_(True)))
+    issues = list(await s.scalars(select(Transaction).where(
+        Transaction.debt_id == debt_id, Transaction.is_debt_issue.is_(True))))
     returns = list(await s.scalars(select(Transaction).where(
         Transaction.debt_id == debt_id, Transaction.is_debt_issue.is_(False))))
     for r in returns:
         r.kind, r.debt_id = "regular", None
-    if issue:
-        issue.debt_id = None
-        await s.flush()
-        await s.delete(issue)
+    for issue in issues:
+        # Флаг is_debt_issue стоит и на синтетической операции, которую породил сам
+        # долг, и на настоящей строке выписки, помеченной ролью «выдача долга».
+        # Удалять можно только первую: удаление второй унесло бы банковскую строку
+        # и молча подняло бы баланс счёта. Настоящую операцию просто расшиваем.
+        if issue.source == "manual" and issue.external_id is None:
+            issue.debt_id = None
+            await s.flush()
+            await s.delete(issue)
+        else:
+            issue.kind, issue.debt_id, issue.is_debt_issue = "regular", None, False
     await s.delete(d)
     await s.commit()
 
