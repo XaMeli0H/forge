@@ -8,7 +8,7 @@ from app.auth import require_user
 from app.config import settings, verify_prod_config
 from app.routers import (
     accounts, auth, categories, debts, goals, imports, investments, metrics, notes, pockets,
-    series, stats, summary, tasks, transactions,
+    series, stats, summary, tasks, transactions, visits,
 )
 
 
@@ -52,6 +52,7 @@ app.include_router(stats.router, dependencies=[Depends(require_user)])
 app.include_router(summary.router, dependencies=[Depends(require_user)])
 app.include_router(tasks.router, dependencies=[Depends(require_user)])
 app.include_router(transactions.router, dependencies=[Depends(require_user)])
+app.include_router(visits.router, dependencies=[Depends(require_user)])
 
 
 @app.get("/health")
