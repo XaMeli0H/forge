@@ -201,6 +201,7 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
     pocket_names = sorted({_kontoname(r) for r in rows} - {main, ""})
     pockets_by_name = {n: await pocket_svc.get_or_create(s, acc.id, n) for n in pocket_names}
     values = []
+    run_fps: set[str] = set()  # отпечатки строк ЭТОЙ заливки — роли применяем только среди них
     for row in rows:
         kn = _kontoname(row)
         target = acc if (kn == main or not kn) else pockets_by_name[kn]
@@ -213,6 +214,7 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
             cat, _ = _resolve(row, cat_by_c24, merchant_rules)
             cat = cat or other
         values.append(_tx_values(target, row, fp, cat))
+        run_fps.add(fp)
 
     # Снятие в банкомате → парная запись на счёте «Наличные» (иначе деньги «исчезнут»).
     cash_values = []
@@ -253,13 +255,22 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
 
     # Роли — вторым проходом: до вставки у операций нет id, цеплять компенсацию не к чему.
     for extid, spec in role_by_extid.items():
+        # external_id nullable — у ручных/долговых/копилочных операций он NULL,
+        # и Transaction.external_id == extid для чужого/битого extid ничего не
+        # найдёт, а вот extid не из ЭТОЙ заливки может случайно совпасть с чужой
+        # строкой другого импорта. Сверяемся с отпечатками именно этого прогона.
+        if extid not in run_fps:
+            continue
         tx = (await s.scalars(select(Transaction).where(
             Transaction.external_id == extid))).first()
         if not tx:
             continue
         if spec["role"] == "compensation":
+            anchor_ext = spec.get("anchor_external_id")
+            if not anchor_ext or anchor_ext not in run_fps:
+                continue
             anchor = (await s.scalars(select(Transaction).where(
-                Transaction.external_id == spec["anchor_external_id"]))).first()
+                Transaction.external_id == anchor_ext))).first()
             if not anchor:
                 continue
             if tx_roles.check_compensation(
@@ -272,7 +283,11 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
             tx.kind, tx.offsets_transaction_id = "compensation", anchor.id
             tx.category_id = anchor.category_id
         elif spec["role"] == "debt_issue" and spec.get("debt_id"):
-            debt = await s.get(Debt, uuid.UUID(spec["debt_id"]))
+            try:
+                debt_uuid = uuid.UUID(spec["debt_id"])
+            except (ValueError, TypeError, AttributeError):
+                continue
+            debt = await s.get(Debt, debt_uuid)
             if not debt or tx_roles.check_debt_issue(
                     direction=debt.direction, amount_minor=tx.amount_minor,
                     currency=tx.currency, debt_currency=debt.currency):
