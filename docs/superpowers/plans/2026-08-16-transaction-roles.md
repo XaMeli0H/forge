@@ -340,7 +340,7 @@ def check_cash(*, amount_minor: int) -> str | None:
 - [ ] **Step 4: Убедиться, что тесты проходят**
 
 Run: `cd api && uv run pytest tests/test_tx_roles.py -q`
-Expected: PASS (12 passed).
+Expected: PASS (11 passed).
 
 - [ ] **Step 5: Коммит**
 
