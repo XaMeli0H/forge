@@ -53,7 +53,7 @@ function NoteModal({ note, onClose }: { note: NoteT | null; onClose: () => void 
   const empty = !title.trim() && !body.trim();
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center" onClick={onClose}>
-      <div className="w-full max-w-md rounded-t-2xl border border-line bg-srf p-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-h-[90dvh] overflow-y-auto md:rounded-2xl" onClick={e => e.stopPropagation()}>
+      <div className="w-full max-w-md rounded-t-2xl border border-line bg-srf-over p-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-h-[90dvh] overflow-y-auto md:rounded-2xl" onClick={e => e.stopPropagation()}>
         <h2 className="mb-3 text-base font-semibold">{note ? "Заметка" : "Новая заметка"}</h2>
         <div className="flex flex-col gap-2.5">
           <input className={field} placeholder="Заголовок" value={title} onChange={e => setTitle(e.target.value)} />

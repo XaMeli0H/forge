@@ -17,7 +17,7 @@ export default function BottomNav() {
   const moreActive = isMoreActive(pathname);
   return (
     <>
-      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-srf px-1 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-srf-over px-1 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:hidden">
         <div className="flex gap-0.5">
           {PRIMARY_TABS.map((i) => (
             <NavLink

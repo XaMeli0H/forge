@@ -17,7 +17,7 @@ export default function MoreSheet({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-40 flex items-end bg-black/50 md:hidden" onClick={onClose}>
       <div
-        className="w-full rounded-t-2xl border-t border-line bg-srf p-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        className="w-full rounded-t-2xl border-t border-line bg-srf-over p-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" />

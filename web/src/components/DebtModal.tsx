@@ -65,7 +65,7 @@ export default function DebtModal({ debt, onClose }: {
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center" onClick={onClose}>
-      <div className="w-full max-w-md rounded-t-2xl border border-line bg-srf p-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-h-[90dvh] overflow-y-auto md:rounded-2xl" onClick={e => e.stopPropagation()}>
+      <div className="w-full max-w-md rounded-t-2xl border border-line bg-srf-over p-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-h-[90dvh] overflow-y-auto md:rounded-2xl" onClick={e => e.stopPropagation()}>
         <h2 className="mb-3 text-base font-semibold">{debt ? "Долг" : "Новый долг"}</h2>
         <div className="flex flex-col gap-2.5">
           <div className="flex gap-2">
