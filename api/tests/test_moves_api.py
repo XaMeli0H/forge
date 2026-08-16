@@ -73,3 +73,51 @@ async def test_move_requires_existing_goal(client, session, monkeypatch) -> None
     r = await client.post("/moves", json={
         "goal_id": "00000000-0000-0000-0000-000000000001", "title": "Ход"})
     assert r.status_code == 404
+
+
+async def test_blank_title_rejected(client, session, monkeypatch) -> None:
+    """Пробел проходит min_length=1, но после strip() — пустая строка: без
+    этой проверки единственный ход дня сгорал бы вхолостую."""
+    _freeze(monkeypatch, date(2026, 8, 16))
+    g = await _goal(session)
+    r = await client.post("/moves", json={"goal_id": str(g.id), "title": " "})
+    assert r.status_code == 400
+    assert (await client.get("/moves/today")).json() is None
+
+
+async def test_done_is_idempotent(client, session, monkeypatch) -> None:
+    """Повторный тап по «сделано» не переписывает момент закрытия хода."""
+    _freeze(monkeypatch, date(2026, 8, 16))
+    g = await _goal(session)
+    m = (await client.post("/moves", json={"goal_id": str(g.id), "title": "Ход"})).json()
+
+    first = (await client.post(f"/moves/{m['id']}/done")).json()
+    second = (await client.post(f"/moves/{m['id']}/done")).json()
+
+    assert first["done_at"] == second["done_at"]
+
+
+async def test_create_move_race_returns_409(client, session, monkeypatch) -> None:
+    """Гонка (двойной тап/две вкладки): SELECT-проверка может не увидеть
+    параллельную вставку, но уникальный индекс в БД всё равно ловит конфликт —
+    он обязан превращаться в 409, а не ронять запрос 500-й IntegrityError."""
+    _freeze(monkeypatch, date(2026, 8, 16))
+    g = await _goal(session)
+    await client.post("/moves", json={"goal_id": str(g.id), "title": "Первый"})
+
+    orig_scalar = session.scalar
+    lied = False
+
+    async def _lying_scalar(*a, **kw):
+        # Один раз врём, что хода на сегодня нет — имитация гонки, когда
+        # SELECT прошёл до параллельной вставки конкурента.
+        nonlocal lied
+        if not lied:
+            lied = True
+            return None
+        return await orig_scalar(*a, **kw)
+
+    monkeypatch.setattr(session, "scalar", _lying_scalar)
+
+    r = await client.post("/moves", json={"goal_id": str(g.id), "title": "Второй"})
+    assert r.status_code == 409

@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import daytime
@@ -36,12 +37,23 @@ async def create_move(body: MoveIn, s: AsyncSession = Depends(get_session)) -> d
     g = await s.get(Goal, body.goal_id)
     if not g:
         raise HTTPException(404, "цель не найдена")
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(400, "название хода не может быть пустым")
     today = daytime.today()
+    # Быстрый путь: избегаем лишнего похода в БД в общем случае. Но это не
+    # гарантия — между SELECT и INSERT может проскочить параллельный запрос
+    # (двойной тап, две вкладки), поэтому ниже это же перепроверяется через
+    # уникальный индекс уровня БД (uq_move_date) и ловится как IntegrityError.
     if await s.scalar(select(Move).where(Move.date == today)):
         raise HTTPException(409, "ход дня уже выбран")
-    m = Move(date=today, goal_id=g.id, title=body.title.strip())
+    m = Move(date=today, goal_id=g.id, title=title)
     s.add(m)
-    await s.commit()
+    try:
+        await s.commit()
+    except IntegrityError:
+        await s.rollback()
+        raise HTTPException(409, "ход дня уже выбран") from None
     return _out(m, g)
 
 
@@ -50,8 +62,12 @@ async def finish_move(move_id: uuid.UUID, s: AsyncSession = Depends(get_session)
     m = await s.get(Move, move_id)
     if not m:
         raise HTTPException(404, "ход не найден")
-    m.done, m.done_at = True, daytime.now()
     g = await s.get(Goal, m.goal_id)
+    if m.done:
+        # Момент закрытия хода — факт, случившийся один раз: повторный тап
+        # не должен переписывать done_at и сдвигать прогресс цели.
+        return _out(m, g)
+    m.done, m.done_at = True, daytime.now()
     # Ход по цели — это и есть движение: сбрасывает флаг «без движения 3 недели».
     g.last_progress_at = m.done_at
     await s.commit()
