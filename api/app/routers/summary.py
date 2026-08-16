@@ -44,9 +44,13 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
     # «Потрачено» = сумма отрицательных amount_base_minor за календарный месяц,
     # только по обычным операциям — переводы между своими счетами и долговые
     # проводки не являются тратами.
+    # Компенсации (кто-то вернул мне долю за общую трату) — положительные, и они
+    # гасят трату той же категории, поэтому идут в ту же сумму со своим знаком.
     neg = case(
         (and_(Transaction.amount_base_minor < 0, Transaction.kind == "regular"),
-         Transaction.amount_base_minor), else_=0)
+         Transaction.amount_base_minor),
+        (Transaction.kind == "compensation", Transaction.amount_base_minor),
+        else_=0)
     spent, prev_spent = (await s.execute(select(
         func.coalesce(func.sum(neg).filter(Transaction.occurred_at >= _utc(m_start)), 0),
         func.coalesce(func.sum(neg).filter(
