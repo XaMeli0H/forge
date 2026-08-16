@@ -127,7 +127,7 @@ class Goal(Base):
     __tablename__ = "goals"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     title: Mapped[str] = mapped_column(Text)
-    target_minor: Mapped[int] = mapped_column(BigInteger)
+    target_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="EUR")
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     pocket_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"), nullable=True)
@@ -135,6 +135,23 @@ class Goal(Base):
     status: Mapped[str] = mapped_column(Text, default="active")   # active | done
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    # Каскад (§4.5) и фильтр 4 вопросов (§4.4). У существующих финансовых
+    # целей каскад пустой — это законное состояние, UI подсветит «нужен каскад».
+    sphere: Mapped[str] = mapped_column(Text, default="", server_default="")
+    year_vision: Mapped[str] = mapped_column(Text, default="", server_default="")
+    quarter_milestone: Mapped[str] = mapped_column(Text, default="", server_default="")
+    week_target: Mapped[str] = mapped_column(Text, default="", server_default="")
+    metric_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("metrics.id", ondelete="SET NULL"), nullable=True)
+    filter_has_score: Mapped[bool] = mapped_column(default=True, server_default="true")
+    filter_long_horizon: Mapped[bool] = mapped_column(default=True, server_default="true")
+    filter_matches_values: Mapped[bool] = mapped_column(default=True, server_default="true")
+    filter_uses_top_talents: Mapped[bool] = mapped_column(default=True, server_default="true")
+    filter_override_conscious: Mapped[bool] = mapped_column(default=False, server_default="false")
+    last_progress_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    alt_paths: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
 
 
 class Task(Base):
@@ -157,3 +174,49 @@ class Note(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class Metric(Base):
+    """Метрика на табло. Значение хранится в единицах `unit` (%, €, шт),
+    поэтому Numeric, а не минорные целые: проценты деньгами не являются."""
+    __tablename__ = "metrics"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    title: Mapped[str] = mapped_column(Text)
+    unit: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(Text, default="manual")      # manual | finance_auto
+    auto_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
+    my_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    rival_kind: Mapped[str] = mapped_column(Text, default="target")  # target|prev_period|benchmark|custom
+    rival_label: Mapped[str] = mapped_column(Text, default="")
+    rival_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    direction: Mapped[str] = mapped_column(Text, default="higher_wins")   # higher_wins | lower_wins
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    is_active: Mapped[bool] = mapped_column(default=True, server_default="true")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class Move(Base):
+    """Ход дня. Один активный ход на дату — уникальность на уровне БД."""
+    __tablename__ = "moves"
+    __table_args__ = (UniqueConstraint("date", name="uq_move_date"),)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    date: Mapped[date] = mapped_column(Date)
+    goal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("goals.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(Text)
+    done: Mapped[bool] = mapped_column(default=False, server_default="false")
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Obligation(Base):
+    __tablename__ = "obligations"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    title: Mapped[str] = mapped_column(Text)
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DailyVisit(Base):
+    """Стрик заходов. Дата — в таймзоне пользователя (Europe/Berlin)."""
+    __tablename__ = "daily_visits"
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
