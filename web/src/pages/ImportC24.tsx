@@ -25,6 +25,8 @@ export default function ImportC24() {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [catChoice, setCatChoice] = useState<Record<string, string>>({});  // external_id → category_id
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());        // external_id
+  const [anchorOf, setAnchorOf] = useState<Record<string, string>>({});  // external_id → external_id якоря
   const [result, setResult] = useState("");
   const [err, setErr] = useState("");
   const accId = accountId || accounts.data?.find(a => a.name === "C24")?.id || "";
@@ -33,7 +35,7 @@ export default function ImportC24() {
   const fileForm = () => { const f = new FormData(); f.append("file", file!); return f; };
   const doPreview = useMutation({
     mutationFn: () => api.post<ImportPreview>(`/imports/c24/preview?account_id=${accId}`, fileForm()),
-    onSuccess: p => { setPreview(p); setCatChoice({}); setErr(""); },
+    onSuccess: p => { setPreview(p); setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setErr(""); },
     onError: (e: Error) => setErr(e.message),
   });
   const doCommit = useMutation({
@@ -41,19 +43,29 @@ export default function ImportC24() {
       const fd = new FormData();
       fd.append("file", file!);
       const rowByExtid = new Map((preview?.rows ?? []).map(r => [r.external_id ?? "", r]));
-      const overrides = Object.entries(catChoice)
-        .filter(([extid, catId]) => extid && catId)
-        .map(([extid, catId]) => {
-          const r = rowByExtid.get(extid);
-          return { external_id: extid, category_id: catId, merchant: r?.merchant, learn: !r?.ask_always };
-        });
+      const touched = new Set([
+        ...Object.keys(catChoice), ...Object.keys(anchorOf), ...skipped,
+      ].filter(Boolean));
+      const overrides = [...touched].map(extid => {
+        const r = rowByExtid.get(extid);
+        const catId = catChoice[extid];
+        return {
+          external_id: extid,
+          skip: skipped.has(extid) || undefined,
+          category_id: catId || undefined,
+          merchant: catId ? r?.merchant : undefined,
+          learn: catId ? !r?.ask_always : undefined,
+          role: anchorOf[extid] ? "compensation" : undefined,
+          anchor_external_id: anchorOf[extid] || undefined,
+        };
+      });
       fd.append("overrides", JSON.stringify(overrides));
       return api.post<{ inserted: number; skipped: number }>(`/imports/c24/commit?account_id=${accId}`, fd);
     },
     onSuccess: r => {
       setResult(`Импортировано: ${r.inserted}, пропущено дублей: ${r.skipped}`);
       setErr("");
-      setPreview(null); setFile(null); setCatChoice({});
+      setPreview(null); setFile(null); setCatChoice({}); setSkipped(new Set()); setAnchorOf({});
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
     },
@@ -66,9 +78,12 @@ export default function ImportC24() {
       <p className="mb-4 text-sm text-dim">C24 → Transaktionen → экспорт CSV, залей файл (с телефона или Mac). Повторная загрузка безопасна.</p>
 
       <div className="flex w-full max-w-xl flex-col gap-3">
-        <select className="rounded-lg border border-line bg-srf2 px-3 py-2 text-sm" value={accId} onChange={e => setAccountId(e.target.value)}>
-          {accounts.data?.map(a => <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
-        </select>
+        <label className="text-xs text-dim">
+          Основной счёт файла — копилки из него разнесутся сами
+          <select className="mt-1 w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm" value={accId} onChange={e => setAccountId(e.target.value)}>
+            {accounts.data?.map(a => <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
+          </select>
+        </label>
         <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-line bg-srf p-6 text-center text-sm text-dim hover:border-accent/50">
           {file ? file.name : "Выбери CSV-файл"}
           <input type="file" accept=".csv,text/csv" className="hidden"
@@ -93,7 +108,7 @@ export default function ImportC24() {
           </div>
           <div className="overflow-hidden rounded-xl border border-line">
             {preview.rows.map((r, i) => (
-              <div key={i} className={`flex flex-wrap items-center gap-2 border-t border-line/60 bg-srf px-3 py-2 text-sm first:border-t-0 ${r.duplicate ? "opacity-40" : ""}`}>
+              <div key={i} className={`flex flex-wrap items-center gap-2 border-t border-line/60 bg-srf px-3 py-2 text-sm first:border-t-0 ${r.duplicate || skipped.has(r.external_id ?? "") ? "opacity-40" : ""}`}>
                 <span className="w-14 shrink-0 text-xs text-dim">{r.booked.slice(5)}</span>
                 <span className="min-w-0 flex-1 truncate">{r.merchant}</span>
                 <span className={`shrink-0 font-semibold ${r.amount_minor < 0 ? "text-neg" : "text-accent"}`}>
@@ -106,6 +121,31 @@ export default function ImportC24() {
                   <option value="">категория?</option>
                   {categories.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
+                {r.amount_minor > 0 && (
+                  <select className="w-full rounded-lg border border-line bg-srf2 px-2 py-1.5 text-xs sm:w-44"
+                    value={anchorOf[r.external_id ?? ""] ?? ""}
+                    onChange={e => setAnchorOf(a => ({ ...a, [r.external_id ?? ""]: e.target.value }))}>
+                    <option value="">не компенсация</option>
+                    {preview.rows
+                      .filter(a => a.amount_minor < 0 && a.external_id)
+                      .map(a => (
+                        <option key={a.external_id} value={a.external_id ?? ""}>
+                          {a.booked.slice(5)} · {a.merchant} · {formatMinor(a.amount_minor, currency)}
+                        </option>
+                      ))}
+                  </select>
+                )}
+                <button
+                  className={`shrink-0 rounded-lg border px-2 py-1.5 text-xs ${
+                    skipped.has(r.external_id ?? "") ? "border-neg/50 text-neg" : "border-line text-dim"}`}
+                  onClick={() => setSkipped(s => {
+                    const next = new Set(s);
+                    const id = r.external_id ?? "";
+                    if (next.has(id)) next.delete(id); else next.add(id);
+                    return next;
+                  })}>
+                  {skipped.has(r.external_id ?? "") ? "пропущено" : "пропустить"}
+                </button>
                 {r.duplicate && <span className="shrink-0 text-[10px] uppercase text-dim">дубль</span>}
               </div>
             ))}
@@ -113,7 +153,7 @@ export default function ImportC24() {
           <button className="mt-3 rounded-lg bg-accent-dim px-4 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
             disabled={doCommit.isPending}
             onClick={() => doCommit.mutate()}>
-            {doCommit.isPending ? "Загрузка…" : `Импортировать ${preview.total - preview.duplicates}`}
+            {doCommit.isPending ? "Загрузка…" : `Импортировать ${preview.total - preview.duplicates - skipped.size}`}
           </button>
         </div>
       )}
