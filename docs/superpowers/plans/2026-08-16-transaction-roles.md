@@ -1437,8 +1437,9 @@ git commit -m "feat(web): роли операций в модалке"
 ### Task 9: Роль и «пропустить» в предпросмотре импорта
 
 **Files:**
-- Modify: `web/src/api/client.ts` (тип строки предпросмотра)
 - Modify: `web/src/pages/ImportC24.tsx`
+
+Разметка (`skip`, якорь) — чисто клиентское состояние, новых полей от сервера не нужно, `client.ts` эта задача не трогает.
 
 **Interfaces:**
 - Consumes: поля `skip`, `role`, `anchor_external_id` в `overrides` (Task 6).
@@ -1503,7 +1504,7 @@ git commit -m "feat(web): роли операций в модалке"
                   onClick={() => setSkipped(s => {
                     const next = new Set(s);
                     const id = r.external_id ?? "";
-                    next.has(id) ? next.delete(id) : next.add(id);
+                    if (next.has(id)) next.delete(id); else next.add(id);
                     return next;
                   })}>
                   {skipped.has(r.external_id ?? "") ? "пропущено" : "пропустить"}
@@ -1545,7 +1546,7 @@ Expected: зелено.
 - [ ] **Step 7: Коммит**
 
 ```bash
-git add web/src/api/client.ts web/src/pages/ImportC24.tsx
+git add web/src/pages/ImportC24.tsx
 git commit -m "feat(web): роль и «пропустить» в предпросмотре импорта"
 ```
 
