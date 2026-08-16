@@ -13,6 +13,7 @@ import Goals from "./pages/Goals";
 import Tasks from "./pages/Tasks";
 import Notes from "./pages/Notes";
 import Settings from "./pages/Settings";
+import Calibrate from "./pages/Calibrate";
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/notes" element={<Notes />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/calibrate" element={<Calibrate />} />
       </Route>
     </Routes>
   );

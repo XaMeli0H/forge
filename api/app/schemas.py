@@ -123,6 +123,15 @@ class AdjustIn(BaseModel):
     actual_balance_minor: int
 
 
+class CalibrateItem(BaseModel):
+    account_id: uuid.UUID
+    actual_balance_minor: int
+
+
+class CalibrateIn(BaseModel):
+    items: list[CalibrateItem] = Field(min_length=1)
+
+
 class LoginIn(BaseModel):
     user: str
     password: str

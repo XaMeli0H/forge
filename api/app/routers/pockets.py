@@ -1,10 +1,10 @@
 import uuid
-from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import calibrate
 from app import pockets as svc
 from app.db import get_session
 from app.models import Account, Transaction
@@ -56,14 +56,7 @@ async def adjust(pocket_id: uuid.UUID, body: AdjustIn, s: AsyncSession = Depends
     p = await s.get(Account, pocket_id)
     if not p or p.kind != "pocket":
         raise HTTPException(404, "копилка не найдена")
-    bal = int(await s.scalar(select(func.coalesce(func.sum(Transaction.amount_minor), 0))
-                             .where(Transaction.account_id == p.id)))
-    delta = body.actual_balance_minor - bal
-    if delta:
-        s.add(Transaction(
-            account_id=p.id, amount_minor=delta, currency=p.currency,
-            amount_base_minor=delta, occurred_at=datetime.now(timezone.utc),
-            merchant="Стартовый остаток", source="manual", kind="transfer"))
+    if await calibrate.apply(s, p, body.actual_balance_minor):
         await s.commit()
     return {"id": str(p.id), "name": p.name,
             "balance_minor": body.actual_balance_minor, "target_minor": p.target_minor}

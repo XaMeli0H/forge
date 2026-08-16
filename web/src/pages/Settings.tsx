@@ -55,6 +55,12 @@ export default function Settings() {
             </span>
           </label>
         </section>
+        <section className="rounded-xl border border-line bg-srf p-4">
+          <button onClick={() => nav("/calibrate")} className="w-full text-left">
+            <span className="text-sm font-medium">Калибровка остатков</span>
+            <span className="block text-xs text-dim">Сверить балансы счетов и копилок с фактическими</span>
+          </button>
+        </section>
         <section className="rounded-xl border border-line bg-srf p-4 opacity-50">
           <div className="text-sm font-medium">Скоро</div>
           <div className="mt-1 text-xs text-dim">Отображаемая валюта</div>
