@@ -35,3 +35,18 @@ async def test_seed_upserts_c24_names_but_keeps_name_and_icon(session) -> None:
     cats2 = {c.name: c for c in await session.scalars(select(Category))}
     assert len(cats2) == len(CATEGORIES)
     assert cats2["Продукты"].c24_names == ["Lebensmittel"]
+
+
+async def test_new_categories_present(session) -> None:
+    from sqlalchemy import select
+
+    from app.models import Category
+    from app.seed import apply
+
+    await apply(session)
+    by_name = {c.name: c for c in await session.scalars(select(Category))}
+    assert "Уход за собой" in by_name
+    assert "Wellness & Beauty" in by_name["Уход за собой"].c24_names
+    assert "Гадость" in by_name
+    # своей категории в C24 нет — назначается вручную, дальше подхватит merchant_rule
+    assert by_name["Гадость"].c24_names == []

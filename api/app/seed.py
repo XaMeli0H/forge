@@ -23,6 +23,8 @@ CATEGORIES: list[tuple[str, str, list[str]]] = [
     ("Доход", "💼", ["Weitere Einnahmen", "Einkommen", "Gehalt"]),
     ("Переводы", "↔️", ["Umbuchung", "Bargeld"]),
     ("Прочее", "▫️", ["Weitere Ausgaben", "Bankkarten/ -konten"]),
+    ("Уход за собой", "💈", ["Wellness & Beauty"]),
+    ("Гадость", "🚬", []),
 ]
 
 
