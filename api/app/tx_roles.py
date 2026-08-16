@@ -38,3 +38,16 @@ def check_cash(*, amount_minor: int) -> str | None:
     if amount_minor == 0:
         return "нулевую операцию нельзя разнести в наличные"
     return None
+
+
+def role_of(*, kind: str, is_debt_issue: bool, has_pair: bool) -> str | None:
+    """Какая роль стоит на операции. Отличать роль от импортного перевода в
+    копилку нужно потому, что у обоих kind="transfer": у роли «наличные» есть
+    парная нога, у копилочного перевода — нет."""
+    if is_debt_issue:
+        return "debt_issue"
+    if kind == "compensation":
+        return "compensation"
+    if kind == "transfer" and has_pair:
+        return "cash"
+    return None

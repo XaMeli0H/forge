@@ -205,6 +205,21 @@ async def test_role_rejects_cash_leg_itself(client, session) -> None:
     assert r.status_code == 400
 
 
+async def test_unset_role_rejects_pocket_transfer_without_role(client, session) -> None:
+    # Импортёр C24 ставит kind="transfer" на переводы в копилку (Pocket-Umbuchung,
+    # Sparen) — у них нет matched_transaction_id, роли на них нет. DELETE /role не
+    # должен превращать такой перевод в обычный расход.
+    acc = await _acc(session)
+    tx = await _tx(session, acc, -20000, kind="transfer")
+    await session.commit()
+
+    r = await client.delete(f"/transactions/{tx.id}/role")
+    assert r.status_code == 400
+    got = await session.get(Transaction, tx.id)
+    await session.refresh(got)
+    assert got.kind == "transfer"
+
+
 async def test_patch_compensation_allows_only_note(client, session) -> None:
     acc = await _acc(session)
     cat = Category(name="Другое", icon="❓")

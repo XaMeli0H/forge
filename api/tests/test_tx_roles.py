@@ -1,4 +1,4 @@
-from app.tx_roles import ROLES, check_cash, check_compensation, check_debt_issue
+from app.tx_roles import ROLES, check_cash, check_compensation, check_debt_issue, role_of
 
 
 def test_roles_list() -> None:
@@ -59,3 +59,25 @@ def test_cash_rejects_zero() -> None:
     assert check_cash(amount_minor=-30000) is None
     assert check_cash(amount_minor=30000) is None
     assert check_cash(amount_minor=0) is not None
+
+
+def test_role_of_debt_issue() -> None:
+    assert role_of(kind="debt", is_debt_issue=True, has_pair=False) == "debt_issue"
+
+
+def test_role_of_compensation() -> None:
+    assert role_of(kind="compensation", is_debt_issue=False, has_pair=False) == "compensation"
+
+
+def test_role_of_cash() -> None:
+    assert role_of(kind="transfer", is_debt_issue=False, has_pair=True) == "cash"
+
+
+def test_role_of_regular_is_none() -> None:
+    assert role_of(kind="regular", is_debt_issue=False, has_pair=False) is None
+
+
+def test_role_of_transfer_without_pair_is_not_a_role() -> None:
+    # Импортный перевод в копилку тоже kind="transfer", но парной ноги у него нет —
+    # его нельзя спутать с ролью «наличные».
+    assert role_of(kind="transfer", is_debt_issue=False, has_pair=False) is None

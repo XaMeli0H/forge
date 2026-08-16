@@ -1,7 +1,9 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer
+
+from app import tx_roles
 
 
 class AccountOut(BaseModel):
@@ -56,6 +58,14 @@ class TxOut(BaseModel):
     kind: str
     debt_id: uuid.UUID | None
     offsets_transaction_id: uuid.UUID | None = None
+    is_debt_issue: bool = False
+    matched_transaction_id: uuid.UUID | None = None
+
+    @computed_field
+    @property
+    def role(self) -> str | None:
+        return tx_roles.role_of(kind=self.kind, is_debt_issue=self.is_debt_issue,
+                                has_pair=self.matched_transaction_id is not None)
 
 
 class DebtIn(BaseModel):

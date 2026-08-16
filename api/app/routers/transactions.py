@@ -319,6 +319,9 @@ async def unset_role(
     if not tx:
         raise HTTPException(404, "операция не найдена")
     await _guard_role_target(s, tx)
+    if tx_roles.role_of(kind=tx.kind, is_debt_issue=tx.is_debt_issue,
+                        has_pair=tx.matched_transaction_id is not None) is None:
+        raise HTTPException(400, "у этой операции нет роли, которую можно снять")
     await _clear_role(s, tx)
     await s.commit()
     await s.refresh(tx)

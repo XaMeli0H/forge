@@ -56,7 +56,7 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
   });
   // Якорем может быть только трата в той же валюте; сама операция в список не идёт.
   const anchors = recent.filter(t => t.amount_minor < 0 && t.currency === tx?.currency && t.id !== tx?.id);
-  const hasRole = !!tx && tx.kind !== "regular";
+  const hasRole = !!tx?.role;
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";
   return (
@@ -86,7 +86,9 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
               {hasRole ? (
                 <div className="flex items-center gap-2">
                   <span className="text-sm">
-                    {tx.kind === "compensation" ? "Компенсация" : tx.kind === "debt" ? "Долговая операция" : "Перевод"}
+                    {tx.role === "compensation" ? "Компенсация"
+                      : tx.role === "debt_issue" ? "Выдача долга"
+                      : "Снятие наличных"}
                   </span>
                   <button className="ml-auto rounded-lg border border-line px-3 py-1.5 text-xs text-dim"
                     disabled={clearRole.isPending} onClick={() => clearRole.mutate()}>Снять</button>
