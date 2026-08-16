@@ -97,6 +97,7 @@ class DebtOut(BaseModel):
     status: str
     note: str
     repaid_minor: int
+    closed_manually: bool = False
     account_id: str | None
     account_name: str | None
 

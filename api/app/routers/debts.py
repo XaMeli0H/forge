@@ -35,11 +35,18 @@ async def _account_name(s: AsyncSession, account_id: uuid.UUID | None) -> str | 
 
 
 def _out(d: Debt, repaid: int, account_name: str | None) -> dict:
+    # Закрытый долг, под которым нет погашений на всю сумму, закрыли руками:
+    # вопрос снят, откуда пришли деньги — приложение не выясняет. Показываем
+    # его погашенным, иначе карточка спорит сама с собой — «закрыт» при пустой
+    # полосе. Переплату не срезаем: max, а не подстановка суммы долга.
+    closed = d.status == "closed"
     return {"id": str(d.id), "direction": d.direction, "counterparty": d.counterparty,
             "amount_minor": d.amount_minor, "currency": d.currency,
             "issued_at": d.issued_at.isoformat(),
             "due_date": d.due_date.isoformat() if d.due_date else None,
-            "status": d.status, "note": d.note, "repaid_minor": repaid,
+            "status": d.status, "note": d.note,
+            "repaid_minor": max(repaid, d.amount_minor) if closed else repaid,
+            "closed_manually": closed and repaid < d.amount_minor,
             "account_id": str(d.account_id) if d.account_id else None,
             "account_name": account_name}
 

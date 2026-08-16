@@ -169,3 +169,59 @@ async def test_overdue_and_sorting(client, session) -> None:
     await _debt(client, counterparty="C")                     # без срока
     lst = (await client.get("/debts?status=open")).json()
     assert [x["counterparty"] for x in lst] == ["A", "B", "C"]
+
+
+async def test_manual_close_reads_as_fully_repaid(client, session) -> None:
+    """Закрыт руками — значит вопрос снят. Иначе карточка спорит сама с собой:
+    «закрыт» при пустой полосе и «0 из 200»."""
+    d = await _debt(client)
+    r = await client.post(f"/debts/{d['id']}/close")
+
+    assert r.status_code == 200
+    assert r.json()["repaid_minor"] == 20000
+    assert r.json()["closed_manually"] is True
+    got = (await client.get("/debts")).json()[0]
+    assert got["repaid_minor"] == 20000 and got["closed_manually"] is True
+
+
+async def test_manual_close_counts_partial_repayments_as_manual(client, session) -> None:
+    acc = await _acc(session)
+    d = await _debt(client)
+    t = (await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 5000, "occurred_at": "2026-08-02T12:00:00Z"})).json()
+    await client.post(f"/transactions/{t['id']}/link-debt", json={"debt_id": d["id"]})
+
+    got = (await client.post(f"/debts/{d['id']}/close")).json()
+    assert got["repaid_minor"] == 20000 and got["closed_manually"] is True
+
+
+async def test_autoclosed_debt_is_not_manual(client, session) -> None:
+    acc = await _acc(session)
+    d = await _debt(client)
+    t = (await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 20000, "occurred_at": "2026-08-02T12:00:00Z"})).json()
+    await client.post(f"/transactions/{t['id']}/link-debt", json={"debt_id": d["id"]})
+
+    got = (await client.get("/debts")).json()[0]
+    assert got["status"] == "closed"
+    assert got["repaid_minor"] == 20000 and got["closed_manually"] is False
+
+
+async def test_overpaid_debt_keeps_real_repaid(client, session) -> None:
+    """Вернули больше долга — цифру не срезаем до суммы долга."""
+    acc = await _acc(session)
+    d = await _debt(client)
+    t = (await client.post("/transactions", json={
+        "account_id": acc, "amount_minor": 25000, "occurred_at": "2026-08-02T12:00:00Z"})).json()
+    await client.post(f"/transactions/{t['id']}/link-debt", json={"debt_id": d["id"]})
+
+    got = (await client.get("/debts")).json()[0]
+    assert got["repaid_minor"] == 25000 and got["closed_manually"] is False
+
+
+async def test_reopen_returns_real_repaid(client, session) -> None:
+    d = await _debt(client)
+    await client.post(f"/debts/{d['id']}/close")
+
+    got = (await client.post(f"/debts/{d['id']}/reopen")).json()
+    assert got["repaid_minor"] == 0 and got["closed_manually"] is False

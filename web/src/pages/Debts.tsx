@@ -2,9 +2,11 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type DebtT, type Tx } from "../api/client";
 import { formatMinor } from "../lib/money";
+import { loadPanel, savePanel } from "../lib/panels";
 import DebtModal from "../components/DebtModal";
 
 type Suggestion = { transaction: Tx; debt_id: string; counterparty: string };
+const SUGG_PANEL = "debtSuggestions";
 
 function DebtCard({ d, onClick }: { d: DebtT; onClick: () => void }) {
   const overdue = d.status === "open" && d.due_date && d.due_date < new Date().toISOString().slice(0, 10);
@@ -20,7 +22,9 @@ function DebtCard({ d, onClick }: { d: DebtT; onClick: () => void }) {
         {d.account_name ? (d.direction === "lent" ? "дал с " : "взял на ") + d.account_name : "в воздухе"}
       </span>
       <span className={`mt-0.5 text-xs ${overdue ? "text-neg" : "text-dim"}`}>
-        {d.status === "closed" ? "закрыт" : d.due_date ? (overdue ? `просрочен с ${d.due_date}` : `до ${d.due_date}`) : "без срока"}
+        {d.status === "closed"
+          ? (d.closed_manually ? "закрыт вручную" : "закрыт")
+          : d.due_date ? (overdue ? `просрочен с ${d.due_date}` : `до ${d.due_date}`) : "без срока"}
       </span>
     </button>
   );
@@ -31,6 +35,11 @@ export default function Debts() {
   const debts = useQuery({ queryKey: ["debts"], queryFn: () => api.get<DebtT[]>("/debts") });
   const sugg = useQuery({ queryKey: ["debt-suggestions"], queryFn: () => api.get<Suggestion[]>("/debts/suggestions") });
   const [modal, setModal] = useState<DebtT | null | "new">(null);
+  const [suggCollapsed, setSuggCollapsed] = useState(() => loadPanel(SUGG_PANEL, true));
+  const toggleSugg = () => setSuggCollapsed(v => {
+    savePanel(SUGG_PANEL, !v);
+    return !v;
+  });
   const link = useMutation({
     mutationFn: (s: Suggestion) => api.post(`/transactions/${s.transaction.id}/link-debt`, { debt_id: s.debt_id }),
     onSuccess: () => ["debts", "debt-suggestions", "summary", "transactions"].forEach(k => qc.invalidateQueries({ queryKey: [k] })),
@@ -45,14 +54,20 @@ export default function Debts() {
       </div>
       {(sugg.data ?? []).length > 0 && (
         <div className="mb-5 max-w-xl rounded-xl border border-accent/30 bg-accent-dim/40 p-3">
-          <div className="mb-2 text-xs uppercase tracking-wider text-accent">Возможные возвраты</div>
-          {sugg.data!.map(s => (
-            <div key={s.transaction.id} className="flex items-center justify-between py-1 text-sm">
-              <span>{s.transaction.merchant} <span className="text-dim">· {formatMinor(s.transaction.amount_minor, s.transaction.currency)}</span></span>
-              <button onClick={() => link.mutate(s)} disabled={link.isPending}
-                className="rounded-md border border-accent/40 px-2 py-0.5 text-xs text-accent">возврат от {s.counterparty}?</button>
-            </div>
-          ))}
+          <button onClick={toggleSugg} aria-expanded={!suggCollapsed}
+            className="flex w-full items-center gap-1.5 text-xs uppercase tracking-wider text-accent">
+            <span className={`transition-transform ${suggCollapsed ? "" : "rotate-90"}`}>›</span>
+            Возможные возвраты · {sugg.data!.length}
+          </button>
+          {!suggCollapsed && <div className="mt-2">
+            {sugg.data!.map(s => (
+              <div key={s.transaction.id} className="flex items-center justify-between py-1 text-sm">
+                <span>{s.transaction.merchant} <span className="text-dim">· {formatMinor(s.transaction.amount_minor, s.transaction.currency)}</span></span>
+                <button onClick={() => link.mutate(s)} disabled={link.isPending}
+                  className="rounded-md border border-accent/40 px-2 py-0.5 text-xs text-accent">возврат от {s.counterparty}?</button>
+              </div>
+            ))}
+          </div>}
         </div>
       )}
       <div className="grid gap-5 md:max-w-3xl md:grid-cols-2">
