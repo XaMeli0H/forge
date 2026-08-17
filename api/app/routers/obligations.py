@@ -20,23 +20,32 @@ def _out(o: Obligation) -> dict:
 
 
 async def _active(s: AsyncSession) -> list[Obligation]:
-    # with_for_update: проверка лимита и вставка — одна операция, а не
-    # «прочитали, потом решили»: иначе два параллельных «беру» увидят один
-    # и тот же count и оба пройдут мимо лимита.
     return list(await s.scalars(
         select(Obligation).where(Obligation.released_at.is_(None))
-        .order_by(Obligation.taken_at).with_for_update()))
+        .order_by(Obligation.taken_at)))
+
+
+# Ключ pg_advisory_xact_lock для инварианта «не больше LIMIT активных
+# обязательств». hashtext() — недокументированная внутренняя функция
+# Postgres без гарантий стабильности между мажорными версиями, поэтому
+# берём собственную фиксированную константу (значение произвольное, важна
+# только неизменность).
+_LOCK_KEY = 0x4F424C47  # 'OBLG'
 
 
 async def _lock_obligations(s: AsyncSession) -> None:
-    # FOR UPDATE в _active() блокирует только уже существующие строки — саму
-    # вставку конкурента оно не видит. Если A держит лок на 4 строках и B
-    # ждёт тот же лок, то после коммита A строки, которые уже нашёл B (те же
-    # 4), не пересчитываются — B решает по старому count и тоже проходит,
-    # итог 6 вместо 5. Advisory-лок сериализует «беру»/«верни» целиком:
-    # B не начнёт свой SELECT, пока A не закоммитит, и увидит уже 5 строк.
-    # Снимается сам в конце транзакции (commit/rollback).
-    await s.execute(text("select pg_advisory_xact_lock(hashtext('obligations'))"))
+    # Строчная блокировка (FOR UPDATE) для этого инварианта недостаточна:
+    # она блокирует только уже существующие строки, а вставку конкурента не
+    # видит. Если A прочитал (и залочил) 4 активные строки, а B ждёт тот же
+    # лок на этих же 4 строках, то после коммита A транзакция B не видит 5
+    # строк (с учётом вставки A) — под READ COMMITTED повторная проверка
+    # залоченных строк (EvalPlanQual) пересматривает только уже найденные
+    # строки, а не фантомные вставки конкурента. B по-прежнему решает по
+    # старому count=4 и тоже проходит — итог 6 вместо 5 (проверено вживую).
+    # Поэтому лимит держится на advisory-локе на всю транзакцию: B не
+    # начнёт свой SELECT, пока A не закоммитит, и увидит уже актуальный
+    # count. Лок снимается сам в конце транзакции (commit/rollback).
+    await s.execute(text("select pg_advisory_xact_lock(:key)"), {"key": _LOCK_KEY})
 
 
 async def _guard_limit(s: AsyncSession, force: bool) -> None:
@@ -75,6 +84,10 @@ async def release(obligation_id: uuid.UUID, s: AsyncSession = Depends(get_sessio
     o = await s.get(Obligation, obligation_id)
     if not o:
         raise HTTPException(404, "обязательство не найдено")
+    if o.released_at is not None:
+        # Момент снятия — факт, случившийся один раз (как done_at у хода
+        # дня): повторный release не должен переписывать released_at.
+        return _out(o)
     o.released_at = daytime.now()
     await s.commit()
     return _out(o)
@@ -86,6 +99,12 @@ async def restore(obligation_id: uuid.UUID, force: bool = False,
     o = await s.get(Obligation, obligation_id)
     if not o:
         raise HTTPException(404, "обязательство не найдено")
+    if o.released_at is None:
+        # Уже активно — двойной тап или отставшая вкладка. Эта операция
+        # ничего бы не добавила к активным, поэтому не спрашиваем «что
+        # снимешь?» из-за неё: _guard_limit здесь был бы про лимит на
+        # пустое место.
+        return _out(o)
     await _guard_limit(s, force)
     o.released_at = None
     await s.commit()

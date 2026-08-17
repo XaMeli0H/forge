@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import os
 
 import pytest
@@ -82,6 +83,29 @@ async def test_restore_over_limit_needs_force(client, session) -> None:
     assert (await client.post(f"/obligations/{one['id']}/restore")).status_code == 409
 
 
+async def test_release_twice_keeps_original_time(client, session) -> None:
+    """Повторный release не должен перезаписывать released_at — момент
+    снятия случается один раз, как done_at у хода дня."""
+    await _fill(client, 1)
+    one = (await client.get("/obligations")).json()["active"][0]
+    first = await client.post(f"/obligations/{one['id']}/release")
+    second = await client.post(f"/obligations/{one['id']}/release")
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.json()["released_at"] == second.json()["released_at"]
+
+
+async def test_restore_already_active_is_a_noop(client, session) -> None:
+    """Двойной тап/отставшая вкладка: restore уже активного обязательства
+    ничего не добавляет к активным, поэтому не должен спрашивать «что
+    снимешь?», даже когда лимит уже выбран целиком."""
+    await _fill(client, LIMIT)
+    one = (await client.get("/obligations")).json()["active"][0]
+    r = await client.post(f"/obligations/{one['id']}/restore")
+    assert r.status_code == 200
+    body = (await client.get("/obligations")).json()
+    assert body["count"] == LIMIT and body["over_limit"] is False
+
+
 async def test_blank_title_rejected(client, session) -> None:
     """Пробел проходит min_length=1, но после strip() — пустая строка: без
     этой проверки в лимит из пяти обещаний утекало бы пустое место."""
@@ -93,16 +117,24 @@ async def test_blank_title_rejected(client, session) -> None:
 async def test_two_concurrent_takes_at_the_limit_dont_both_get_through(
     session, monkeypatch
 ) -> None:
-    """Гонка на границе лимита: FOR UPDATE в _active() блокирует только уже
-    существующие строки — саму вставку конкурента он не показывает. Без
-    отдельной сериализации оба параллельных «беру» читают один и тот же
-    count=4 и оба проходят проверку — 6 обязательств вместо 5.
+    """Гонка на границе лимита: строчная блокировка (FOR UPDATE) на SELECT
+    блокирует только уже существующие строки — саму вставку конкурента она
+    не показывает. Без отдельной сериализации (advisory-лок в
+    _lock_obligations) оба параллельных «беру» читают один и тот же count=4
+    и оба проходят проверку — 6 обязательств вместо 5. Проверено вживую на
+    наивной версии без advisory-лока: ровно так и происходит.
 
     Интерлив воспроизведён явно, а не отдан на волю планировщика: A
     останавливается сразу после захвата advisory-лока и ждёт команды
     продолжить — только когда B, стартовавший в этот момент, подтверждённо
     заблокировался на том же локе (таймаутом), тест отпускает A. Так гонка
-    не зависит от того, кто как быстро выполнит локальный запрос к БД."""
+    не зависит от того, кто как быстро выполнит локальный запрос к БД.
+
+    Все ожидания здесь — с явным таймаутом. Хук цепляется к приватной
+    _lock_obligations через monkeypatch: если её переименуют/заинлайнят и
+    перестанут звать, событие a_locked никогда не выставится — без таймаута
+    тест не упал бы, а завис навсегда (ровно так уронили прогон при ревью).
+    Тест обязан падать с понятной причиной, а не висеть."""
     for i in range(LIMIT - 1):
         session.add(Obligation(title=f"O{i}"))
     await session.commit()
@@ -121,9 +153,18 @@ async def test_two_concurrent_takes_at_the_limit_dont_both_get_through(
 
     engine2 = create_async_engine(TEST_URL)
     maker2 = async_sessionmaker(engine2, expire_on_commit=False)
-    async with maker2() as s2:
-        task_a = asyncio.create_task(ob.take(ObligationIn(title="A"), session))
-        await a_locked.wait()   # A держит лок и ждёт нашей команды — транзакция точно открыта
+    s2 = maker2()
+    task_a = asyncio.create_task(ob.take(ObligationIn(title="A"), session))
+    task_b: asyncio.Task | None = None
+    try:
+        try:
+            await asyncio.wait_for(a_locked.wait(), timeout=5)
+        except TimeoutError:
+            pytest.fail(
+                "A не захватил advisory-лок за 5с — хук на _lock_obligations "
+                "не сработал (её переименовали/перестали звать?), гонку "
+                "воспроизвести не удалось"
+            )
 
         task_b = asyncio.create_task(ob.take(ObligationIn(title="B"), s2))
         # B должен реально заблокироваться на локе, который держит A, а не
@@ -132,14 +173,30 @@ async def test_two_concurrent_takes_at_the_limit_dont_both_get_through(
             await asyncio.wait_for(asyncio.shield(task_b), timeout=0.3)
 
         let_a_continue.set()          # отпускаем A: он досчитает и закоммитит
-        a_result = await task_a       # A коммитит, лок освобождается
+        a_result = await asyncio.wait_for(task_a, timeout=5)   # A коммитит, лок освобождается
         with pytest.raises(HTTPException) as exc_info:
-            await task_b              # теперь B видит уже 5 строк и падает в 409
+            # теперь B видит уже 5 строк и падает в 409
+            await asyncio.wait_for(task_b, timeout=5)
         assert exc_info.value.status_code == 409
 
-    assert a_result["title"] == "A"
-    count = await session.scalar(
-        select(func.count()).select_from(Obligation).where(Obligation.released_at.is_(None))
-    )
-    assert count == LIMIT
-    await engine2.dispose()
+        assert a_result["title"] == "A"
+        count = await session.scalar(
+            select(func.count()).select_from(Obligation).where(Obligation.released_at.is_(None))
+        )
+        assert count == LIMIT
+    finally:
+        # На случай падения раньше срока: отпускаем A (если он ещё ждёт),
+        # отменяем обе задачи и закрываем второе соединение — иначе
+        # незакоммиченная транзакция с открытым локом переживёт тест и
+        # заблокирует drop_all в следующем (session-фикстура пересоздаёт
+        # схему на каждый тест).
+        let_a_continue.set()
+        for t in (task_a, task_b):
+            if t is not None and not t.done():
+                t.cancel()
+        for t in (task_a, task_b):
+            if t is not None:
+                with contextlib.suppress(BaseException):
+                    await t
+        await s2.close()
+        await engine2.dispose()
