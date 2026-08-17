@@ -21,16 +21,27 @@ function dueText(days: number | null): string {
 
 function GoalCard({ g, onClick }: { g: GoalT; onClick: () => void }) {
   const overdue = g.status !== "done" && g.days_left !== null && g.days_left < 0;
+  const statusText = <span className={overdue ? "text-neg" : ""}>{g.status === "done" ? "выполнена" : dueText(g.days_left)}</span>;
   return (
     <button onClick={onClick} className={`flex w-full flex-col rounded-xl border bg-srf px-4 py-3 text-left hover:border-accent/40 ${overdue ? "border-neg/50" : "border-line"} ${g.status === "done" ? "opacity-50" : ""}`}>
       <span className="flex justify-between gap-2 text-sm">
         <span className="font-medium">{g.title}</span>
-        <span className="shrink-0 font-semibold">{formatMinor(g.saved_minor, g.currency).replace("+", "")} <span className="font-normal text-dim">из {formatMinor(g.target_minor, g.currency).replace("+", "")}</span></span>
+        {g.target_minor !== null && (
+          <span className="shrink-0 font-semibold">{formatMinor(g.saved_minor, g.currency).replace("+", "")} <span className="font-normal text-dim">из {formatMinor(g.target_minor, g.currency).replace("+", "")}</span></span>
+        )}
       </span>
-      <span className="mt-1.5 h-1 overflow-hidden rounded bg-srf2"><span className="block h-full bg-accent/70" style={{ width: `${g.pct}%` }} /></span>
-      <span className="mt-1 text-xs text-dim">
-        {g.pct}% · осталось {formatMinor(g.remaining_minor, g.currency).replace("+", "")} · <span className={overdue ? "text-neg" : ""}>{g.status === "done" ? "выполнена" : dueText(g.days_left)}</span>
-      </span>
+      {g.pct !== null ? (
+        <>
+          <span className="mt-1.5 h-1 overflow-hidden rounded bg-srf2"><span className="block h-full bg-accent/70" style={{ width: `${g.pct}%` }} /></span>
+          <span className="mt-1 text-xs text-dim">
+            {g.pct}% · осталось {formatMinor(g.remaining_minor ?? 0, g.currency).replace("+", "")} · {statusText}
+          </span>
+        </>
+      ) : (
+        // Цель без денежного таргета не меряется процентом — вместо полосы
+        // показываем шаг недели (а если его ещё не завели, то видение года).
+        <span className="mt-1 text-xs text-dim">{g.week_target || g.year_vision} · {statusText}</span>
+      )}
       {g.pocket_name && <span className="mt-0.5 text-xs text-dim">копилка {g.pocket_name}</span>}
     </button>
   );
@@ -40,7 +51,8 @@ function GoalModal({ goal, onClose }: { goal: GoalT | null; onClose: () => void 
   const qc = useQueryClient();
   const pockets = useQuery({ queryKey: ["pockets"], queryFn: () => api.get<PocketT[]>("/pockets") });
   const [title, setTitle] = useState(goal?.title ?? "");
-  const [amount, setAmount] = useState(goal ? String(goal.target_minor / 100).replace(".", ",") : "");
+  const [amount, setAmount] = useState(
+    goal && goal.target_minor !== null ? String(goal.target_minor / 100).replace(".", ",") : "");
   const [currency, setCurrency] = useState(goal?.currency ?? "EUR");
   const [pocketId, setPocketId] = useState(goal?.pocket_id ?? "");
   // Ручное «накоплено» имеет смысл только без копилки — с копилкой прогресс считает бэкенд.

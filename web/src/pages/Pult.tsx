@@ -82,10 +82,17 @@ export default function Pult() {
           {topGoal ? (
             <>
               <div className="mt-1 truncate text-sm font-medium">{topGoal.title}</div>
-              <div className="mt-1.5 h-1 overflow-hidden rounded bg-srf2">
-                <span className="block h-full bg-accent/70" style={{ width: `${topGoal.pct}%` }} />
-              </div>
-              <div className="mt-1 text-xs text-dim">{topGoal.pct}%</div>
+              {topGoal.pct !== null ? (
+                <>
+                  <div className="mt-1.5 h-1 overflow-hidden rounded bg-srf2">
+                    <span className="block h-full bg-accent/70" style={{ width: `${topGoal.pct}%` }} />
+                  </div>
+                  <div className="mt-1 text-xs text-dim">{topGoal.pct}%</div>
+                </>
+              ) : (
+                // Цель без денежного таргета — показываем шаг вместо процента.
+                <div className="mt-1 truncate text-xs text-dim">{topGoal.week_target || topGoal.year_vision}</div>
+              )}
             </>
           ) : <div className="mt-1 text-sm text-dim">{goals.data ? "нет целей" : "…"}</div>}
         </button>

@@ -186,9 +186,33 @@ class CaseImportIn(BaseModel):
     currency: str = "USD"
 
 
+class GoalFilterIn(BaseModel):
+    """Фильтр 4 вопросов (§4.4): цель, не прошедшая его без сознательного
+    override, — чужая игра, а не своя."""
+    has_score: bool = True
+    long_horizon: bool = True
+    matches_values: bool = True
+    uses_top_talents: bool = True
+    override_conscious: bool = False
+
+    def failed(self) -> list[str]:
+        return [name for name in
+                ("has_score", "long_horizon", "matches_values", "uses_top_talents")
+                if not getattr(self, name)]
+
+
 class GoalIn(BaseModel):
-    title: str
-    target_minor: int = Field(gt=0)
+    title: str = Field(min_length=1)
+    sphere: str = ""
+    year_vision: str = Field(min_length=1)
+    quarter_milestone: str = ""
+    week_target: str = ""
+    alt_paths: list[str] = Field(default_factory=list)
+    metric_id: uuid.UUID | None = None
+    filter: GoalFilterIn = Field(default_factory=GoalFilterIn)
+    # Финансовая часть — только для целей-накоплений; не у каждой цели
+    # каскада есть денежный таргет (например, «пробежать полумарафон»).
+    target_minor: int | None = Field(default=None, gt=0)
     currency: str = "EUR"
     due_date: date | None = None
     pocket_id: uuid.UUID | None = None
@@ -198,6 +222,13 @@ class GoalIn(BaseModel):
 
 class GoalPatch(BaseModel):
     title: str | None = None
+    sphere: str | None = None
+    year_vision: str | None = None
+    quarter_milestone: str | None = None
+    week_target: str | None = None
+    alt_paths: list[str] | None = None
+    metric_id: uuid.UUID | None = None
+    filter: GoalFilterIn | None = None
     target_minor: int | None = Field(default=None, gt=0)
     due_date: date | None = None
     pocket_id: uuid.UUID | None = None
@@ -209,7 +240,7 @@ class GoalPatch(BaseModel):
 class GoalOut(BaseModel):
     id: uuid.UUID
     title: str
-    target_minor: int
+    target_minor: int | None
     currency: str
     due_date: date | None
     pocket_id: uuid.UUID | None
@@ -217,9 +248,16 @@ class GoalOut(BaseModel):
     saved_minor: int          # баланс копилки, если привязана; иначе ручное значение
     status: str
     note: str
-    pct: int
-    remaining_minor: int
+    pct: int | None
+    remaining_minor: int | None
     days_left: int | None
+    sphere: str
+    year_vision: str
+    quarter_milestone: str
+    week_target: str
+    alt_paths: list[str]
+    out_of_filter: bool
+    stale: bool
 
 
 class TaskIn(BaseModel):

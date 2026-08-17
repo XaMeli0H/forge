@@ -2,15 +2,21 @@
 from datetime import date
 
 
-def progress(saved_minor: int, target_minor: int) -> int:
-    """Прогресс в целых процентах, зажатый в 0..100."""
-    if target_minor <= 0:
-        return 0
-    return max(0, min(100, round(saved_minor / target_minor * 100)))
+def progress(target_minor: int | None, saved_minor: int) -> int | None:
+    """Прогресс в целых процентах, зажатый в 0..100.
+
+    Без денежного таргета (цель вроде «полумарафон») процента не существует —
+    это не 0%, а именно «не применимо», поэтому None.
+    """
+    if not target_minor:
+        return None
+    return max(0, min(100, round(saved_minor * 100 / target_minor)))
 
 
-def remaining(saved_minor: int, target_minor: int) -> int:
+def remaining(target_minor: int | None, saved_minor: int) -> int | None:
     """Сколько ещё копить. Перевыполненная цель даёт 0, а не минус."""
+    if target_minor is None:
+        return None
     return max(0, target_minor - saved_minor)
 
 

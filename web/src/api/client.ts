@@ -24,9 +24,12 @@ export type Investment = {
   alert_price_minor: number | null; is_active: boolean; note: string;
 };
 export type GoalT = {
-  id: string; title: string; target_minor: number; currency: string; due_date: string | null;
-  pocket_id: string | null; pocket_name: string | null; saved_minor: number; status: string;
-  note: string; pct: number; remaining_minor: number; days_left: number | null;
+  id: string; title: string; target_minor: number | null; currency: string;
+  due_date: string | null; pocket_id: string | null; pocket_name: string | null;
+  saved_minor: number; status: string; note: string;
+  pct: number | null; remaining_minor: number | null; days_left: number | null;
+  sphere: string; year_vision: string; quarter_milestone: string; week_target: string;
+  alt_paths: string[]; out_of_filter: boolean; stale: boolean;
 };
 export type TaskT = {
   id: string; title: string; done: boolean; due_date: string | null; note: string;

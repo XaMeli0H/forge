@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import daytime
 from app.db import get_session
 from app.goals_calc import days_left, progress, remaining
 from app.models import Account, Goal, Transaction
@@ -15,7 +16,14 @@ router = APIRouter(prefix="/goals", tags=["goals"])
 _STATUSES = {"active", "done"}
 # Обнулять можно только эти поля; для остальных null в PATCH означает
 # «не трогать», иначе прилетел бы NOT NULL из БД.
-_NULLABLE = {"due_date", "pocket_id"}
+_NULLABLE = {"due_date", "pocket_id", "target_minor", "metric_id"}
+STALE_DAYS = 21
+_FILTER_LABELS = {
+    "has_score": "здесь нельзя вести счёт",
+    "long_horizon": "это разовый тренд, а не 1–3 года",
+    "matches_values": "это против твоих ценностей",
+    "uses_top_talents": "здесь нужны твои слабые стороны",
+}
 
 
 async def _pocket_state(s: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, tuple[str, int]]:
@@ -47,9 +55,15 @@ def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date) -> dic
         "id": g.id, "title": g.title, "target_minor": g.target_minor, "currency": g.currency,
         "due_date": g.due_date, "pocket_id": g.pocket_id, "pocket_name": name,
         "saved_minor": saved, "status": g.status, "note": g.note,
-        "pct": progress(saved, g.target_minor),
-        "remaining_minor": remaining(saved, g.target_minor),
+        "pct": progress(g.target_minor, saved),
+        "remaining_minor": remaining(g.target_minor, saved),
         "days_left": days_left(g.due_date, today),
+        "sphere": g.sphere, "year_vision": g.year_vision,
+        "quarter_milestone": g.quarter_milestone, "week_target": g.week_target,
+        "alt_paths": list(g.alt_paths or []),
+        "out_of_filter": g.filter_override_conscious,
+        "stale": bool(g.last_progress_at
+                      and (today - g.last_progress_at.date()).days > STALE_DAYS),
     }
 
 
@@ -73,9 +87,33 @@ async def create_goal(body: GoalIn, s: AsyncSession = Depends(get_session)) -> d
     title = body.title.strip()
     if not title:
         raise HTTPException(400, "название цели не может быть пустым")
+    # min_length=1 пропускает строку из одних пробелов — strip() ловит её отдельно,
+    # как и для title.
+    year_vision = body.year_vision.strip()
+    if not year_vision:
+        raise HTTPException(400, "год-видение цели не может быть пустым")
     if body.pocket_id is not None:
         await _check_pocket(s, body.pocket_id)
-    g = Goal(**{**body.model_dump(), "title": title})
+
+    failed = body.filter.failed()
+    if failed and not body.filter.override_conscious:
+        raise HTTPException(400, {
+            "message": "Эта цель провалила фильтр: "
+                       + ", ".join(_FILTER_LABELS[f] for f in failed)
+                       + ". Скорее всего, это чужая игра.",
+            "failed": failed})
+
+    data = body.model_dump(exclude={"filter"})
+    data["title"], data["year_vision"] = title, year_vision
+    g = Goal(
+        **data,
+        filter_has_score=body.filter.has_score,
+        filter_long_horizon=body.filter.long_horizon,
+        filter_matches_values=body.filter.matches_values,
+        filter_uses_top_talents=body.filter.uses_top_talents,
+        filter_override_conscious=body.filter.override_conscious,
+        last_progress_at=daytime.now(),
+    )
     s.add(g)
     await s.commit()
     await s.refresh(g)
@@ -93,10 +131,23 @@ async def patch_goal(goal_id: uuid.UUID, body: GoalPatch, s: AsyncSession = Depe
         data["title"] = data["title"].strip()
         if not data["title"]:
             raise HTTPException(400, "название цели не может быть пустым")
+    if "year_vision" in data:
+        data["year_vision"] = data["year_vision"].strip()
+        if not data["year_vision"]:
+            raise HTTPException(400, "год-видение цели не может быть пустым")
     if "status" in data and data["status"] not in _STATUSES:
         raise HTTPException(400, "недопустимый статус цели")
     if data.get("pocket_id") is not None:
         await _check_pocket(s, data["pocket_id"])
+    # У Goal нет колонки "filter" — фильтр 4 вопросов хранится четырьмя
+    # плоскими filter_* полями, поэтому разворачиваем вложенный объект вручную.
+    goal_filter = data.pop("filter", None)
+    if goal_filter is not None:
+        data["filter_has_score"] = goal_filter["has_score"]
+        data["filter_long_horizon"] = goal_filter["long_horizon"]
+        data["filter_matches_values"] = goal_filter["matches_values"]
+        data["filter_uses_top_talents"] = goal_filter["uses_top_talents"]
+        data["filter_override_conscious"] = goal_filter["override_conscious"]
     for k, v in data.items():
         setattr(g, k, v)
     await s.commit()
