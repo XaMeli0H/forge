@@ -68,3 +68,15 @@ body { @apply bg-bg text-ink; font-variant-numeric: tabular-nums; overscroll-beh
 @media (max-width: 767px) {
   input, select, textarea { font-size: 16px; }
 }
+
+/* Плашка празднования закрытого дня (Celebration.tsx). Именованный keyframe,
+   а не Tailwind-тема: класс собирается через произвольное значение
+   animate-[celebrate_1.4s_ease-out], и Tailwind 4 транслирует его в обычное
+   CSS-свойство animation, которое ищет @keyframes с этим именем в
+   собранной таблице стилей — держать их вместе с остальной темой. */
+@keyframes celebrate {
+  0%   { transform: translateY(8px) scale(0.96); opacity: 0; }
+  20%  { transform: translateY(0)   scale(1);    opacity: 1; }
+  80%  { opacity: 1; }
+  100% { opacity: 0; }
+}

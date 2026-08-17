@@ -35,7 +35,7 @@ export default function Pult() {
           (рекорд {visit.data?.record_days ?? 0})</span>
       </div>
 
-      <MoveCard move={move.data ?? null} />
+      <MoveCard move={move.data ?? null} streak={visit.data?.streak_days ?? 0} />
 
       <div className="mt-3 flex flex-col gap-2 md:max-w-xl">
         {(metrics.data ?? []).map(m => <MetricCard key={m.id} m={m} />)}

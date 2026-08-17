@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type GoalT, type MoveT } from "../api/client";
 import { errText } from "../lib/errText";
+import Celebration from "./Celebration";
 
 // Пустое состояние: хода на сегодня ещё нет — выбор цели из /goals и
 // одна строка ввода, дальше POST /moves заводит ход и кладёт его в кэш
@@ -50,15 +51,24 @@ function MoveEmptyState() {
   );
 }
 
-export default function MoveCard({ move }: { move: MoveT | null }) {
+// Стрик приходит пропсом с Пульта, а не отдельным useQuery(["visit"]) внутри
+// карточки: запрос уже сделан в Pult.tsx (там же и POST /visits/today),
+// значение лежит в react-query-кэше под тем же ключом — свой useQuery дал бы
+// тот же результат, но пропс явнее показывает зависимость в сигнатуре
+// компонента и не плодит вторую точку чтения того же кэша без необходимости.
+export default function MoveCard({ move, streak }: { move: MoveT | null; streak: number }) {
   const qc = useQueryClient();
   const [err, setErr] = useState("");
+  // Плашка — только реакция на успешный тап «Сделано» в этой сессии, а не
+  // производная от move.done: иначе она всплывала бы и при обычном рендере
+  // уже закрытого хода (после перезагрузки страницы, например).
+  const [celebrating, setCelebrating] = useState(false);
   const finish = useMutation({
     // POST /moves/{id}/done идемпотентен: повторный тап после успеха ничего
     // не портит, поэтому кнопку не нужно прятать сразу — она уйдёт при
     // обновлении кэша через onSuccess.
     mutationFn: () => api.post<MoveT>(`/moves/${move!.id}/done`),
-    onSuccess: m => { qc.setQueryData(["move-today"], m); setErr(""); },
+    onSuccess: m => { qc.setQueryData(["move-today"], m); setErr(""); setCelebrating(true); },
     onError: (e: Error) => {
       setErr(errText(e.message));
       // Ход мог исчезнуть (удалён из другой вкладки/API — 404): без
@@ -91,6 +101,9 @@ export default function MoveCard({ move }: { move: MoveT | null }) {
         <span className="text-dim"> → {move.goal_week_target || "цель недели не задана"} → {move.goal_year_vision}</span>
       </div>
       {err && <div className="mt-1 text-xs text-neg">{err}</div>}
+      {celebrating && (
+        <Celebration text={`День закрыт. Стрик: ${streak}`} onDone={() => setCelebrating(false)} />
+      )}
     </div>
   );
 }
