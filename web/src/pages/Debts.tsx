@@ -49,8 +49,10 @@ export default function Debts() {
   return (
     <div>
       {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx.
-          Кнопка «+ Долг» остаётся, только заголовок «Долги» убран. */}
-      <div className="mb-4 flex items-center justify-end md:max-w-xl">
+          Кнопка «+ Долг» остаётся, только заголовок «Долги» убран.
+          Выравнивание по левому краю — та же причина, что в Investments.tsx:
+          справа-выровненная зелёная пилюля путалась с активной вкладкой. */}
+      <div className="mb-4 flex items-center justify-start md:max-w-xl">
         <button onClick={() => setModal("new")} className="rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent">+ Долг</button>
       </div>
       {(sugg.data ?? []).length > 0 && (

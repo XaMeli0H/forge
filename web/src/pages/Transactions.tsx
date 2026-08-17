@@ -24,10 +24,13 @@ export default function Transactions() {
   const groups = useMemo(() => groupByDay(txs.data ?? []), [txs.data]);
 
   return (
-    // Компенсируем паддинг обёртки Finance.tsx (-m-4/md:-m-6), чтобы шапка и
-    // разделители операций остались во всю ширину, как было задумано —
-    // заголовок «Операции» здесь больше не нужен, он есть в Finance.tsx.
-    <div className="-m-4 md:-m-6">
+    // Компенсируем только горизонтальный и нижний паддинг обёртки Finance.tsx
+    // (-mx-4 -mb-4 / md:-mx-6 md:-mb-6), чтобы шапка и разделители операций
+    // остались во всю ширину, как было задумано — заголовок «Операции» здесь
+    // больше не нужен, он есть в Finance.tsx. Верхний отступ НЕ трогаем:
+    // всесторонний -m-4/-m-6 схлопывался с mb-4 у <nav> вкладок и оставлял
+    // всего 4px зазора вместо 24px, как на остальных вкладках.
+    <div className="-mx-4 -mb-4 md:-mx-6 md:-mb-6">
       <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 md:px-6">
         <button onClick={() => setModal("new")}
           className="order-2 ml-auto rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent md:order-3">+ Добавить</button>

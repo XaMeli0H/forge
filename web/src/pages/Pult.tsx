@@ -65,7 +65,7 @@ export default function Pult() {
           </div>
         </div>
 
-        <button type="button" onClick={() => nav("/investments")}
+        <button type="button" onClick={() => nav("/finance/investments")}
           className="rounded-xl border border-line bg-srf p-4 text-left hover:border-accent/40">
           <div className="text-[10px] uppercase tracking-widest text-dim">Инвестиции</div>
           <div className="mt-1 text-xl font-semibold">{data ? maskMoney(inv?.value_base_minor ?? 0, "EUR", settings.hideBalance).replace("+", "") : "…"}</div>

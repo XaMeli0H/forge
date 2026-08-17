@@ -43,6 +43,9 @@ export default function App() {
         {/* Архив: из навигации убраны (§2 фазы 1), по прямому адресу доступны. */}
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/notes" element={<Notes />} />
+        {/* Неизвестный адрес — на Пульт, а не пустой экран без навигации:
+            PWA на телефоне легко открыть по протухшей/битой ссылке. */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );

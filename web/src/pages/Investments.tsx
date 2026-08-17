@@ -111,8 +111,12 @@ export default function Investments() {
   return (
     <div>
       {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx.
-          Кнопки действий остаются, только заголовок «Инвестиции» убран. */}
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2 md:max-w-3xl">
+          Кнопки действий остаются, только заголовок «Инвестиции» убран.
+          Выравнивание по левому краю — опора на левую границу колонки
+          (как у карточек ниже), а не на правый край случайной ширины
+          контейнера: в паре с активной вкладкой подменю справа-выровненная
+          зелёная кнопка читалась как вторая полоса вкладок. */}
+      <div className="mb-4 flex flex-wrap items-center justify-start gap-2 md:max-w-3xl">
         <div className="flex gap-2">
           <button onClick={() => refresh.mutate()} disabled={refresh.isPending}
             className="rounded-lg border border-line px-3 py-1.5 text-sm text-dim disabled:opacity-50">
