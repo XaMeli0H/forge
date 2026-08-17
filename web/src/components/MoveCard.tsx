@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type GoalT, type MoveT } from "../api/client";
+import { errText } from "../lib/errText";
 
 // Пустое состояние: хода на сегодня ещё нет — выбор цели из /goals и
 // одна строка ввода, дальше POST /moves заводит ход и кладёт его в кэш
@@ -15,7 +16,14 @@ function MoveEmptyState() {
   const create = useMutation({
     mutationFn: () => api.post<MoveT>("/moves", { goal_id: goalId, title: title.trim() }),
     onSuccess: m => { qc.setQueryData(["move-today"], m); setErr(""); },
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => {
+      setErr(errText(e.message));
+      // 409 значит ход на сегодня уже существует (гонка вкладок, двойной
+      // тап) — без инвалидации форма так и осталась бы пустой до ручной
+      // перезагрузки, хотя ход по факту уже есть; после рефетча карточка
+      // сама переключится на него.
+      qc.invalidateQueries({ queryKey: ["move-today"] });
+    },
   });
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60";
@@ -44,12 +52,20 @@ function MoveEmptyState() {
 
 export default function MoveCard({ move }: { move: MoveT | null }) {
   const qc = useQueryClient();
+  const [err, setErr] = useState("");
   const finish = useMutation({
     // POST /moves/{id}/done идемпотентен: повторный тап после успеха ничего
     // не портит, поэтому кнопку не нужно прятать сразу — она уйдёт при
     // обновлении кэша через onSuccess.
     mutationFn: () => api.post<MoveT>(`/moves/${move!.id}/done`),
-    onSuccess: m => qc.setQueryData(["move-today"], m),
+    onSuccess: m => { qc.setQueryData(["move-today"], m); setErr(""); },
+    onError: (e: Error) => {
+      setErr(errText(e.message));
+      // Ход мог исчезнуть (удалён из другой вкладки/API — 404): без
+      // инвалидации кнопка осталась бы активной поверх несуществующего
+      // хода и тап повторял бы ту же ошибку молча.
+      qc.invalidateQueries({ queryKey: ["move-today"] });
+    },
   });
 
   if (!move) return <MoveEmptyState />;
@@ -74,6 +90,7 @@ export default function MoveCard({ move }: { move: MoveT | null }) {
         <span className="font-semibold">{move.title}</span>
         <span className="text-dim"> → {move.goal_week_target || "цель недели не задана"} → {move.goal_year_vision}</span>
       </div>
+      {err && <div className="mt-1 text-xs text-neg">{err}</div>}
     </div>
   );
 }

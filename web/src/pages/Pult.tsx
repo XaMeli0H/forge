@@ -7,10 +7,19 @@ import { scoreLine, type MetricT } from "../lib/metrics";
 export default function Pult() {
   // POST, а не GET: /visits/today идемпотентна (ON CONFLICT DO NOTHING на
   // бэкенде), а useQuery даёт нужное поведение «из коробки» — кэш на время
-  // сессии, дедупликация параллельных рендеров, повторный фетч при фокусе —
-  // без ручного useEffect. Дёргать её при каждом открытии Пульта — осознанно,
-  // это и есть отметка «зашёл сегодня» для стрика.
-  const visit = useQuery({ queryKey: ["visit"], queryFn: () => api.post<VisitT>("/visits/today") });
+  // сессии и дедупликацию параллельных рендеров, без ручного useEffect.
+  // Дёргать её при каждом открытии Пульта — осознанно, это и есть отметка
+  // «зашёл сегодня» для стрика. Но это по сути запись, а не чтение: обычная
+  // политика GET-подобного рефетча (фокус вкладки, реконнект, до трёх
+  // ретраев) на самом деле означала бы лишний POST в БД при каждом
+  // возвращении на вкладку с уже открытым Пультом — сама запись безвредна
+  // (идемпотентна), но незачем дёргать бэкенд без причины. staleTime:
+  // Infinity + refetchOnWindowFocus: false ограничивают её одним вызовом
+  // за сессию вкладки.
+  const visit = useQuery({
+    queryKey: ["visit"], queryFn: () => api.post<VisitT>("/visits/today"),
+    staleTime: Infinity, refetchOnWindowFocus: false,
+  });
   const metrics = useQuery({ queryKey: ["metrics"], queryFn: () => api.get<MetricT[]>("/metrics") });
   const move = useQuery({ queryKey: ["move-today"], queryFn: () => api.get<MoveT | null>("/moves/today") });
   const obligations = useQuery({ queryKey: ["obligations"], queryFn: () => api.get<ObligationsT>("/obligations") });

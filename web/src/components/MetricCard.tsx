@@ -23,9 +23,17 @@ export default function MetricCard({ m }: { m: MetricT }) {
         </span>
       </div>
       <div className="relative mt-2 h-1.5 rounded bg-srf2">
-        <span className={`block h-full rounded ${m.is_green ? "bg-accent/70" : "bg-neg/70"}`}
+        {/* Без значения (state === "—") заливка красится нейтрально, а не
+            bg-neg/70: у m.is_green по умолчанию false для метрик без данных,
+            и полоса выглядела как «проигрыш», хотя карточка ничего не
+            измеряет — самый крупный цветовой элемент врал сильнее подписи. */}
+        <span className={`block h-full rounded ${
+          state === "—" ? "bg-srf2" : m.is_green ? "bg-accent/70" : "bg-neg/70"}`}
           style={{ width: "50%" }} />
-        <span className="absolute top-[-3px] h-3 w-0.5 bg-ink" style={{ left: `${mark}%` }} />
+        {state !== "—" && (
+          <span className="absolute top-[-3px] h-3 w-0.5 bg-ink"
+            style={{ left: `${mark}%`, transform: "translateX(-50%)" }} />
+        )}
       </div>
       {m.hint && <div className="mt-1 text-xs text-dim">{m.hint}</div>}
     </div>
