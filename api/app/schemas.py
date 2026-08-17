@@ -293,6 +293,11 @@ class MoveIn(BaseModel):
     title: str = Field(min_length=1)
 
 
+class ObligationIn(BaseModel):
+    title: str = Field(min_length=1)
+    force: bool = False
+
+
 class MetricPatch(BaseModel):
     title: str | None = None
     my_value: str | None = None
