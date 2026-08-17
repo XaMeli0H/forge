@@ -51,6 +51,7 @@ function GoalModal({ goal, onClose }: { goal: GoalT | null; onClose: () => void 
   const qc = useQueryClient();
   const pockets = useQuery({ queryKey: ["pockets"], queryFn: () => api.get<PocketT[]>("/pockets") });
   const [title, setTitle] = useState(goal?.title ?? "");
+  const [yearVision, setYearVision] = useState(goal?.year_vision ?? "");
   const [amount, setAmount] = useState(
     goal && goal.target_minor !== null ? String(goal.target_minor / 100).replace(".", ",") : "");
   const [currency, setCurrency] = useState(goal?.currency ?? "EUR");
@@ -71,8 +72,8 @@ function GoalModal({ goal, onClose }: { goal: GoalT | null; onClose: () => void 
   const save = useMutation({
     mutationFn: async () => {
       const base = {
-        title, target_minor: parseAmountInput(amount), due_date: dueDate || null,
-        pocket_id: pocketId || null, note,
+        title, year_vision: yearVision.trim(), target_minor: parseAmountInput(amount),
+        due_date: dueDate || null, pocket_id: pocketId || null, note,
       };
       // saved_minor шлём только без копилки: иначе перезатрём поле, которое всё равно не показывается
       // (и не станем парсить оставшийся в стейте текст скрытого поля).
@@ -97,6 +98,10 @@ function GoalModal({ goal, onClose }: { goal: GoalT | null; onClose: () => void 
         <h2 className="mb-3 text-base font-semibold">{goal ? "Цель" : "Новая цель"}</h2>
         <div className="flex flex-col gap-2.5">
           <input className={field} placeholder="Название" value={title} onChange={e => setTitle(e.target.value)} />
+          {/* Каскад «год → квартал → неделя» целиком — задача следующего экрана;
+              здесь только обязательное видение года, без которого API отклоняет создание. */}
+          <input className={field} placeholder="Видение года, напр. полгода расходов на счету"
+            value={yearVision} onChange={e => setYearVision(e.target.value)} />
           <div className="flex gap-2">
             <input className={`${field} flex-1 min-w-0`} placeholder="Сумма цели, напр. 1000,00" value={amount}
               onChange={e => setAmount(e.target.value)} inputMode="decimal" />
@@ -133,7 +138,8 @@ function GoalModal({ goal, onClose }: { goal: GoalT | null; onClose: () => void 
             )}
             <button className="ml-auto rounded-lg border border-line px-3 py-2 text-sm text-dim" onClick={onClose}>Отмена</button>
             <button className="rounded-lg bg-accent-dim px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40"
-              disabled={!title.trim() || !amount || save.isPending} onClick={() => save.mutate()}>Сохранить</button>
+              disabled={!title.trim() || !yearVision.trim() || !amount || save.isPending}
+              onClick={() => save.mutate()}>Сохранить</button>
           </div>
         </div>
       </div>

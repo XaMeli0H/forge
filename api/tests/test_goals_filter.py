@@ -68,3 +68,73 @@ async def test_financial_goal_still_reports_progress(client, session) -> None:
     r = await client.post("/goals", json=_goal(target_minor=300000))
     assert r.status_code == 201 and r.json()["pct"] == 0
     assert r.json()["remaining_minor"] == 300000
+
+
+async def test_override_without_any_failure_is_not_out_of_filter(client, session) -> None:
+    """out_of_filter — про сами ответы, а не про нажатую галочку override: цель,
+    прошедшую фильтр целиком, override_conscious не портит."""
+    r = await client.post("/goals", json=_goal(filter=FULL | {"override_conscious": True}))
+    assert r.status_code == 201
+    assert r.json()["out_of_filter"] is False
+
+
+async def test_patch_can_flip_goal_out_of_filter(client, session) -> None:
+    """PATCH не проходит гейт создания, но раз out_of_filter считается по факту
+    хранимых ответов, а не по override-флагу, испорченная фильтром через PATCH
+    цель честно помечается — отдельная проверка в PATCH не нужна."""
+    gid = (await client.post("/goals", json=_goal())).json()["id"]
+
+    r = await client.patch(f"/goals/{gid}", json={"filter": {"has_score": False}})
+
+    assert r.status_code == 200
+    assert r.json()["out_of_filter"] is True
+
+
+async def test_patch_partial_filter_preserves_other_answers(client, session) -> None:
+    """Раньше частичный filter в PATCH либо падал 500 (KeyError на отсутствующем
+    ключе), либо — если бы дефолты подставлялись из GoalFilterIn — тихо превращал
+    неприсланные "нет" в "да". Оба поведения неверны: неприсланный ответ должен
+    остаться таким, каким был сохранён."""
+    import uuid
+
+    from app.models import Goal
+    from sqlalchemy import select
+
+    gid = (await client.post("/goals", json=_goal(
+        filter=FULL | {"long_horizon": False, "override_conscious": True}))).json()["id"]
+
+    r = await client.patch(f"/goals/{gid}", json={"filter": {"long_horizon": True}})
+
+    assert r.status_code == 200
+    assert r.json()["out_of_filter"] is False
+    g = (await session.scalars(select(Goal).where(Goal.id == uuid.UUID(gid)))).one()
+    assert g.filter_has_score is True and g.filter_matches_values is True
+    assert g.filter_uses_top_talents is True and g.filter_long_horizon is True
+
+
+async def test_patch_filter_without_override_conscious_key_does_not_500(client, session) -> None:
+    """Полный набор из четырёх вопросов, но без override_conscious, раньше тоже
+    падал KeyError — override_conscious должен браться из сохранённого значения."""
+    gid = (await client.post("/goals", json=_goal())).json()["id"]
+
+    r = await client.patch(f"/goals/{gid}", json={
+        "filter": {"has_score": True, "long_horizon": True,
+                   "matches_values": True, "uses_top_talents": False}})
+
+    assert r.status_code == 200
+    assert r.json()["out_of_filter"] is True
+
+
+async def test_create_goal_with_unknown_metric_is_rejected(client, session) -> None:
+    bad = "00000000-0000-0000-0000-000000000000"
+    r = await client.post("/goals", json=_goal(metric_id=bad))
+    assert r.status_code == 400
+
+
+async def test_patch_goal_with_unknown_metric_is_rejected(client, session) -> None:
+    gid = (await client.post("/goals", json=_goal())).json()["id"]
+    bad = "00000000-0000-0000-0000-000000000000"
+
+    r = await client.patch(f"/goals/{gid}", json={"metric_id": bad})
+
+    assert r.status_code == 400

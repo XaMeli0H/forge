@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import daytime
 from app.db import get_session
 from app.goals_calc import days_left, progress, remaining
-from app.models import Account, Goal, Transaction
+from app.models import Account, Goal, Metric, Transaction
 from app.schemas import GoalIn, GoalOut, GoalPatch
 
 router = APIRouter(prefix="/goals", tags=["goals"])
@@ -45,6 +45,11 @@ async def _check_pocket(s: AsyncSession, pocket_id: uuid.UUID) -> None:
         raise HTTPException(400, "копилка не найдена")
 
 
+async def _check_metric(s: AsyncSession, metric_id: uuid.UUID) -> None:
+    if not await s.get(Metric, metric_id):
+        raise HTTPException(400, "метрика не найдена")
+
+
 def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date) -> dict:
     # Привязанная копилка — источник правды по накопленному; saved_minor у такой
     # цели остаётся в БД, но наружу не показывается.
@@ -61,7 +66,12 @@ def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date) -> dic
         "sphere": g.sphere, "year_vision": g.year_vision,
         "quarter_milestone": g.quarter_milestone, "week_target": g.week_target,
         "alt_paths": list(g.alt_paths or []),
-        "out_of_filter": g.filter_override_conscious,
+        # "Вне фильтра" — это факт о самих ответах, а не о том, нажимали ли когда-то
+        # override: если хоть один из четырёх "нет", цель вне фильтра, что бы ни
+        # стояло в filter_override_conscious (в т.ч. после PATCH, который не
+        # проходит гейт создания — здесь он и виден, честно, без отдельной проверки).
+        "out_of_filter": not (g.filter_has_score and g.filter_long_horizon
+                               and g.filter_matches_values and g.filter_uses_top_talents),
         "stale": bool(g.last_progress_at
                       and (today - g.last_progress_at.date()).days > STALE_DAYS),
     }
@@ -69,7 +79,7 @@ def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date) -> dic
 
 async def _one(s: AsyncSession, g: Goal) -> dict:
     pockets = await _pocket_state(s, {g.pocket_id} if g.pocket_id else set())
-    return _out(g, pockets, date.today())
+    return _out(g, pockets, daytime.today())
 
 
 @router.get("", response_model=list[GoalOut])
@@ -78,7 +88,7 @@ async def list_goals(s: AsyncSession = Depends(get_session)) -> list[dict]:
         select(Goal).order_by(Goal.status == "done", Goal.created_at.desc())
     ))
     pockets = await _pocket_state(s, {g.pocket_id for g in goals if g.pocket_id})
-    today = date.today()
+    today = daytime.today()
     return [_out(g, pockets, today) for g in goals]
 
 
@@ -94,6 +104,8 @@ async def create_goal(body: GoalIn, s: AsyncSession = Depends(get_session)) -> d
         raise HTTPException(400, "год-видение цели не может быть пустым")
     if body.pocket_id is not None:
         await _check_pocket(s, body.pocket_id)
+    if body.metric_id is not None:
+        await _check_metric(s, body.metric_id)
 
     failed = body.filter.failed()
     if failed and not body.filter.override_conscious:
@@ -139,15 +151,22 @@ async def patch_goal(goal_id: uuid.UUID, body: GoalPatch, s: AsyncSession = Depe
         raise HTTPException(400, "недопустимый статус цели")
     if data.get("pocket_id") is not None:
         await _check_pocket(s, data["pocket_id"])
+    if data.get("metric_id") is not None:
+        await _check_metric(s, data["metric_id"])
     # У Goal нет колонки "filter" — фильтр 4 вопросов хранится четырьмя
-    # плоскими filter_* полями, поэтому разворачиваем вложенный объект вручную.
+    # плоскими filter_* полями. exclude_unset у pydantic v2 рекурсивен: в
+    # goal_filter приезжают только присланные ключи, поэтому недостающие
+    # берём из уже сохранённого состояния, а не из дефолтов GoalFilterIn —
+    # иначе неприсланный ответ тихо перезаписался бы на "да" (или упал бы
+    # с KeyError, если брать по индексу вслепую).
     goal_filter = data.pop("filter", None)
     if goal_filter is not None:
-        data["filter_has_score"] = goal_filter["has_score"]
-        data["filter_long_horizon"] = goal_filter["long_horizon"]
-        data["filter_matches_values"] = goal_filter["matches_values"]
-        data["filter_uses_top_talents"] = goal_filter["uses_top_talents"]
-        data["filter_override_conscious"] = goal_filter["override_conscious"]
+        data["filter_has_score"] = goal_filter.get("has_score", g.filter_has_score)
+        data["filter_long_horizon"] = goal_filter.get("long_horizon", g.filter_long_horizon)
+        data["filter_matches_values"] = goal_filter.get("matches_values", g.filter_matches_values)
+        data["filter_uses_top_talents"] = goal_filter.get("uses_top_talents", g.filter_uses_top_talents)
+        data["filter_override_conscious"] = goal_filter.get(
+            "override_conscious", g.filter_override_conscious)
     for k, v in data.items():
         setattr(g, k, v)
     await s.commit()
