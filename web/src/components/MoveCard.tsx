@@ -1,0 +1,79 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type GoalT, type MoveT } from "../api/client";
+
+// Пустое состояние: хода на сегодня ещё нет — выбор цели из /goals и
+// одна строка ввода, дальше POST /moves заводит ход и кладёт его в кэш
+// ["move-today"] напрямую (без повторного GET — POST уже возвращает
+// цепочку целиком).
+function MoveEmptyState() {
+  const qc = useQueryClient();
+  const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.get<GoalT[]>("/goals") });
+  const [goalId, setGoalId] = useState("");
+  const [title, setTitle] = useState("");
+  const [err, setErr] = useState("");
+  const create = useMutation({
+    mutationFn: () => api.post<MoveT>("/moves", { goal_id: goalId, title: title.trim() }),
+    onSuccess: m => { qc.setQueryData(["move-today"], m); setErr(""); },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60";
+  return (
+    <div className="rounded-xl border border-line bg-srf p-3 md:max-w-xl">
+      <div className="text-sm font-medium">Ход дня ещё не выбран</div>
+      <div className="mt-2 flex flex-col gap-2">
+        <select className={field} value={goalId} onChange={e => setGoalId(e.target.value)}>
+          <option value="">— выбери цель —</option>
+          {(goals.data ?? []).map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
+        </select>
+        <input className={field} placeholder="Один ход на сегодня" value={title}
+          onChange={e => setTitle(e.target.value)} />
+        {err && <div className="text-xs text-neg">{err}</div>}
+        <button
+          className="self-start rounded-lg bg-accent-dim px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40"
+          disabled={!goalId || !title.trim() || create.isPending}
+          onClick={() => create.mutate()}
+        >
+          Выбрать ход дня
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function MoveCard({ move }: { move: MoveT | null }) {
+  const qc = useQueryClient();
+  const finish = useMutation({
+    // POST /moves/{id}/done идемпотентен: повторный тап после успеха ничего
+    // не портит, поэтому кнопку не нужно прятать сразу — она уйдёт при
+    // обновлении кэша через onSuccess.
+    mutationFn: () => api.post<MoveT>(`/moves/${move!.id}/done`),
+    onSuccess: m => qc.setQueryData(["move-today"], m),
+  });
+
+  if (!move) return <MoveEmptyState />;
+
+  return (
+    <div className="rounded-xl border border-line bg-srf p-3 md:max-w-xl">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[10px] uppercase tracking-widest text-dim">Ход дня</span>
+        {move.done ? (
+          <span className="text-xs text-accent">сделано</span>
+        ) : (
+          <button
+            onClick={() => finish.mutate()}
+            disabled={finish.isPending}
+            className="rounded-lg bg-accent-dim px-3 py-1 text-xs font-semibold text-accent disabled:opacity-40"
+          >
+            Сделано
+          </button>
+        )}
+      </div>
+      <div className={`mt-1 text-sm ${move.done ? "opacity-60 line-through" : ""}`}>
+        <span className="font-semibold">{move.title}</span>
+        <span className="text-dim"> → {move.goal_week_target || "цель недели не задана"} → {move.goal_year_vision}</span>
+      </div>
+    </div>
+  );
+}

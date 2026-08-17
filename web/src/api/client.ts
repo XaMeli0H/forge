@@ -38,6 +38,17 @@ export type TaskT = {
 export type NoteT = {
   id: string; title: string; body: string; created_at: string; updated_at: string;
 };
+export type VisitT = { date: string; streak_days: number; record_days: number };
+export type MoveT = {
+  id: string; date: string; goal_id: string; goal_title: string;
+  goal_week_target: string; goal_year_vision: string;
+  title: string; done: boolean; done_at: string | null;
+};
+export type ObligationT = { id: string; title: string; taken_at: string; released_at: string | null };
+export type ObligationsT = {
+  active: ObligationT[]; released: ObligationT[];
+  count: number; limit: number; over_limit: boolean;
+};
 export type Summary = {
   balance_base_minor: number;
   accounts: { id: string; name: string; currency: string; balance_minor: number; balance_base_minor: number }[];
