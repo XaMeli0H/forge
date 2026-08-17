@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api, type MoveT, type ObligationsT, type VisitT } from "../api/client";
 import MetricCard from "../components/MetricCard";
 import MoveCard from "../components/MoveCard";
@@ -41,9 +42,7 @@ export default function Pult() {
         {(metrics.data ?? []).map(m => <MetricCard key={m.id} m={m} />)}
       </div>
 
-      {/* Страницы /obligations ещё нет (следующая задача) — блок пока не
-          ссылка, чтобы не вести на несуществующий маршрут. */}
-      <div className={`mt-3 w-full rounded-xl border px-4 py-3 text-left md:max-w-xl ${
+      <Link to="/obligations" className={`mt-3 block w-full rounded-xl border px-4 py-3 text-left md:max-w-xl hover:border-accent/40 ${
         obligations.data?.over_limit ? "border-neg/50" : "border-line"} bg-srf`}>
         <span className="text-sm font-medium">Обязательства</span>
         <span className={`ml-2 text-sm font-semibold ${obligations.data?.over_limit ? "text-neg" : ""}`}>
@@ -52,7 +51,7 @@ export default function Pult() {
         {obligations.data?.over_limit && (
           <span className="block text-xs text-neg">перегруз — что снимешь?</span>
         )}
-      </div>
+      </Link>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import Debts from "./pages/Debts";
 import Investments from "./pages/Investments";
 import Overview from "./pages/Overview";
 import Goals from "./pages/Goals";
+import Obligations from "./pages/Obligations";
 import Tasks from "./pages/Tasks";
 import Notes from "./pages/Notes";
 import Settings from "./pages/Settings";
@@ -35,6 +36,9 @@ export default function App() {
           <Route path="import" element={<ImportC24 />} />
         </Route>
         <Route path="/goals" element={<Goals />} />
+        {/* Как /tasks и /notes ниже — не в главной навигации, только по
+            прямой ссылке: сюда ведёт блок «Обязательства» на Пульте. */}
+        <Route path="/obligations" element={<Obligations />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/calibrate" element={<Calibrate />} />
         {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
