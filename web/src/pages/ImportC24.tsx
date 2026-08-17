@@ -77,8 +77,8 @@ export default function ImportC24() {
   });
 
   return (
-    <div className="p-4 md:p-6">
-      <h1 className="mb-1 text-lg font-semibold">Импорт C24</h1>
+    <div>
+      {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx */}
       <p className="mb-4 text-sm text-dim">
         C24 → Transaktionen → экспорт CSV, залей файл (с телефона или Mac).
         Повторная загрузка не задваивает уже импортированное, но пометки «пропустить»

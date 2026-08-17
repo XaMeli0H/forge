@@ -24,9 +24,11 @@ export default function Transactions() {
   const groups = useMemo(() => groupByDay(txs.data ?? []), [txs.data]);
 
   return (
-    <div>
+    // Компенсируем паддинг обёртки Finance.tsx (-m-4/md:-m-6), чтобы шапка и
+    // разделители операций остались во всю ширину, как было задумано —
+    // заголовок «Операции» здесь больше не нужен, он есть в Finance.tsx.
+    <div className="-m-4 md:-m-6">
       <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 md:px-6">
-        <h1 className="order-1 text-base font-semibold">Операции</h1>
         <button onClick={() => setModal("new")}
           className="order-2 ml-auto rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent md:order-3">+ Добавить</button>
         <div className="order-3 w-full md:order-2 md:w-auto"><MonthYearPicker value={ym} onChange={setYm} /></div>

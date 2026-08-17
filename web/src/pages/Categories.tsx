@@ -46,9 +46,8 @@ export default function Categories() {
   const totalDelta = total_minor - prev_total_minor;
 
   return (
-    <div className="p-4 md:p-6">
-      <h1 className="mb-3 text-lg font-semibold">По категориям</h1>
-
+    <div>
+      {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx */}
       <div className="mb-4 md:max-w-xl">
         <MonthYearPicker value={ym} onChange={setYm} />
       </div>

@@ -47,9 +47,10 @@ export default function Debts() {
   const lent = (debts.data ?? []).filter(d => d.direction === "lent");
   const borrowed = (debts.data ?? []).filter(d => d.direction === "borrowed");
   return (
-    <div className="p-4 md:p-6">
-      <div className="mb-4 flex items-center justify-between md:max-w-xl">
-        <h1 className="text-lg font-semibold">Долги</h1>
+    <div>
+      {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx.
+          Кнопка «+ Долг» остаётся, только заголовок «Долги» убран. */}
+      <div className="mb-4 flex items-center justify-end md:max-w-xl">
         <button onClick={() => setModal("new")} className="rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent">+ Долг</button>
       </div>
       {(sugg.data ?? []).length > 0 && (

@@ -21,8 +21,8 @@ export default function Accounts() {
   });
 
   return (
-    <div className="p-4 md:p-6">
-      <h1 className="mb-4 text-lg font-semibold">Счета</h1>
+    <div>
+      {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx */}
       <div className="flex max-w-xl flex-col gap-2">
         {banks.map(a => (
           <div key={a.id}>

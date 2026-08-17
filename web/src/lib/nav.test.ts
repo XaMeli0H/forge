@@ -1,48 +1,51 @@
 import { describe, it, expect } from "vitest";
-import { PRIMARY_TABS, MORE_ITEMS, isMoreActive, isTabActive } from "./nav";
+import { PRIMARY_TABS, MORE_ITEMS, FINANCE_TABS, LEGACY_REDIRECTS, isMoreActive, isTabActive } from "./nav";
 
 describe("nav model", () => {
-  it("4 основных таба ведут на корневые маршруты", () => {
-    expect(PRIMARY_TABS.map((t) => t.to)).toEqual([
-      "/",
-      "/transactions",
-      "/accounts",
-      "/overview",
+  it("главная навигация — 4 пункта, финансы одним разделом", () => {
+    expect(PRIMARY_TABS.map(t => t.to)).toEqual(["/", "/finance", "/goals", "/settings"]);
+  });
+
+  it("критерий §4.7: пунктов навигации не больше восьми", () => {
+    expect(PRIMARY_TABS.length + MORE_ITEMS.length).toBeLessThanOrEqual(8);
+  });
+
+  it("финансовое подменю накрывает все прежние финансовые экраны", () => {
+    expect(FINANCE_TABS.map(t => t.to)).toEqual([
+      "/finance/overview", "/finance/transactions", "/finance/accounts",
+      "/finance/categories", "/finance/investments", "/finance/debts", "/finance/import",
     ]);
   });
 
-  it("остальное уходит в «Ещё»", () => {
-    expect(MORE_ITEMS.map((t) => t.to)).toEqual([
-      "/categories",
-      "/goals",
-      "/tasks",
-      "/notes",
-      "/investments",
-      "/debts",
-      "/import",
-      "/settings",
-    ]);
+  it("старые адреса ведут на новые — закладки и PWA не ломаются", () => {
+    expect(LEGACY_REDIRECTS).toEqual({
+      "/transactions": "/finance/transactions",
+      "/accounts": "/finance/accounts",
+      "/overview": "/finance/overview",
+      "/investments": "/finance/investments",
+      "/debts": "/finance/debts",
+      "/import": "/finance/import",
+      "/categories": "/finance/categories",
+    });
   });
 
-  it("isMoreActive=true на overflow-маршрутах", () => {
-    for (const p of ["/categories", "/goals", "/tasks", "/notes", "/investments", "/debts", "/import", "/settings"]) {
-      expect(isMoreActive(p)).toBe(true);
-    }
+  it("isTabActive держит вкладку «Финансы» активной на вложенных экранах", () => {
+    expect(isTabActive("/finance", "/finance/transactions")).toBe(true);
   });
 
-  it("isMoreActive=false на основных маршрутах", () => {
-    for (const p of ["/", "/transactions", "/accounts", "/overview"]) {
+  it("isMoreActive=false везде, пока MORE_ITEMS пуст", () => {
+    for (const p of ["/", "/finance", "/goals", "/settings"]) {
       expect(isMoreActive(p)).toBe(false);
     }
   });
 
   it("isTabActive: «/» активен только при точном совпадении", () => {
     expect(isTabActive("/", "/")).toBe(true);
-    expect(isTabActive("/", "/transactions")).toBe(false);
+    expect(isTabActive("/", "/finance")).toBe(false);
   });
 
   it("isTabActive: вложенные пути активируют родителя", () => {
-    expect(isTabActive("/accounts", "/accounts/123")).toBe(true);
-    expect(isTabActive("/accounts", "/accounts")).toBe(true);
+    expect(isTabActive("/finance", "/finance/accounts")).toBe(true);
+    expect(isTabActive("/finance", "/finance")).toBe(true);
   });
 });

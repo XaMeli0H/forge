@@ -75,9 +75,8 @@ export default function Overview() {
   );
 
   return (
-    <div className="p-4 md:p-6">
-      <h1 className="mb-4 text-lg font-semibold">Обзор</h1>
-
+    <div>
+      {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx */}
       <div className="mb-3 md:max-w-3xl">
         <label className="mb-1 block text-[10px] uppercase tracking-widest text-dim">Что показать</label>
         <select

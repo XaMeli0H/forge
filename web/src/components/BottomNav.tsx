@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { AppIcon } from "./AppIcon";
-import { PRIMARY_TABS, isMoreActive } from "../lib/nav";
+import { MORE_ITEMS, PRIMARY_TABS, isMoreActive } from "../lib/nav";
 import MoreSheet from "./MoreSheet";
 
 // Таб: иконка над подписью, крупная тап-зона (~56px), активная «пилюля»,
@@ -30,16 +30,19 @@ export default function BottomNav() {
               <span className="w-full truncate text-center">{i.label}</span>
             </NavLink>
           ))}
-          <button
-            onClick={() => setMore(true)}
-            className={`${tabBase} ${moreActive ? tabActive : tabIdle}`}
-          >
-            <AppIcon name="more" className="size-5" />
-            <span className="w-full truncate text-center">Ещё</span>
-          </button>
+          {/* Пока MORE_ITEMS пуст (Фаза 1) — кнопке некуда вести, лист был бы пустым. */}
+          {MORE_ITEMS.length > 0 && (
+            <button
+              onClick={() => setMore(true)}
+              className={`${tabBase} ${moreActive ? tabActive : tabIdle}`}
+            >
+              <AppIcon name="more" className="size-5" />
+              <span className="w-full truncate text-center">Ещё</span>
+            </button>
+          )}
         </div>
       </nav>
-      {more && <MoreSheet onClose={() => setMore(false)} />}
+      {MORE_ITEMS.length > 0 && more && <MoreSheet onClose={() => setMore(false)} />}
     </>
   );
 }

@@ -109,9 +109,10 @@ export default function Investments() {
   const pnlCls = kpiPnl.abs >= 0 ? "text-accent" : "text-neg";
 
   return (
-    <div className="p-4 md:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 md:max-w-3xl">
-        <h1 className="text-lg font-semibold">Инвестиции</h1>
+    <div>
+      {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx.
+          Кнопки действий остаются, только заголовок «Инвестиции» убран. */}
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2 md:max-w-3xl">
         <div className="flex gap-2">
           <button onClick={() => refresh.mutate()} disabled={refresh.isPending}
             className="rounded-lg border border-line px-3 py-1.5 text-sm text-dim disabled:opacity-50">
