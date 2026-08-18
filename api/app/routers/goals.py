@@ -74,6 +74,13 @@ def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date) -> dic
                                and g.filter_matches_values and g.filter_uses_top_talents),
         "stale": bool(g.last_progress_at
                       and (today - g.last_progress_at.date()).days > STALE_DAYS),
+        # Поштучно — форме редактирования нечем иначе заполнить тумблеры
+        # фильтра при повторном открытии цели (см. GoalOut.filter_*).
+        "filter_has_score": g.filter_has_score,
+        "filter_long_horizon": g.filter_long_horizon,
+        "filter_matches_values": g.filter_matches_values,
+        "filter_uses_top_talents": g.filter_uses_top_talents,
+        "filter_override_conscious": g.filter_override_conscious,
     }
 
 

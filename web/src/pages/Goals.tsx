@@ -50,9 +50,12 @@ function GoalCard({ g, onClick }: { g: GoalT; onClick: () => void }) {
       ) : (
         <span className="mt-1 text-xs text-dim">{statusText}</span>
       )}
-      {/* Каскад §4.5 вертикально сверху вниз: год → квартал → неделя. */}
-      {(g.year_vision || g.quarter_milestone || g.week_target) && (
+      {/* Сфера + каскад §4.5 вертикально сверху вниз: год → квартал → неделя.
+          Раньше сфера вводилась в форме, но нигде не показывалась — видна
+          была только при повторном открытии формы редактирования. */}
+      {(g.sphere || g.year_vision || g.quarter_milestone || g.week_target) && (
         <span className="mt-1.5 flex flex-col gap-0.5 text-xs text-dim">
+          {g.sphere && <span>сфера: {g.sphere}</span>}
           {g.year_vision && <span>год: {g.year_vision}</span>}
           {g.quarter_milestone && <span>квартал: {g.quarter_milestone}</span>}
           {g.week_target && <span>неделя: {g.week_target}</span>}

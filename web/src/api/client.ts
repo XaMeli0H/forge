@@ -30,6 +30,10 @@ export type GoalT = {
   pct: number | null; remaining_minor: number | null; days_left: number | null;
   sphere: string; year_vision: string; quarter_milestone: string; week_target: string;
   alt_paths: string[]; out_of_filter: boolean; stale: boolean;
+  // Поштучные ответы фильтра 4 вопросов — форма редактирования заполняет ими
+  // тумблеры; out_of_filter выше остаётся агрегатом для карточки.
+  filter_has_score: boolean; filter_long_horizon: boolean; filter_matches_values: boolean;
+  filter_uses_top_talents: boolean; filter_override_conscious: boolean;
 };
 export type TaskT = {
   id: string; title: string; done: boolean; due_date: string | null; note: string;

@@ -138,10 +138,22 @@ export default function Obligations() {
       </div>
 
       {conflict && (
-        <ConflictDialog conflict={conflict.data} pending={busy}
+        <ConflictDialog key={conflict.data.active.map(a => a.id).join(",")} conflict={conflict.data} pending={busy}
           onCancel={() => setConflict(null)}
           onOverride={() => conflict.retry(true)}
-          onPickRelease={id => release.mutate(id, { onSuccess: () => conflict.retry(false) })} />
+          // Ретрай после «снять это» — с force, а не без него. Причина: если
+          // счётчик был выше лимита не на 1 (напр. 6/5 — до этого уже
+          // проходили через «Беру осознанно»), снятие одного даёт 5, что всё
+          // ещё не строго меньше лимита — сервер откажет опять, и тот же
+          // диалог откроется заново с тем же (устаревшим) выбором радио: тихо
+          // потраченное снятие, которое пользователь не может объяснить
+          // (баг-репорт №4). Выбор снять именно этот пункт — уже осознанное
+          // решение освободить место под новое, так что вместо повторного
+          // раунда без force сразу форсируем: результат идентичен обычному
+          // пути, когда снятия хватило, и предсказуемо завершает диалог,
+          // когда не хватило (тот же исход, что дал бы явный «Беру
+          // осознанно» после снятия).
+          onPickRelease={id => release.mutate(id, { onSuccess: () => conflict.retry(true) })} />
       )}
     </div>
   );

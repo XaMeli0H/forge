@@ -28,11 +28,14 @@ export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClo
   const [dueDate, setDueDate] = useState(goal?.due_date ?? "");
   const [note, setNote] = useState(goal?.note ?? "");
   const [err, setErr] = useState("");
-  // Фильтр 4 вопросов (§4.4) — гейт только для новой цели: у существующей
-  // API не отдаёт сохранённые ответы по отдельности (наружу виден только
-  // агрегат out_of_filter), поэтому при редактировании его нечем заполнить
-  // и незачем переспрашивать заново.
-  const [filterAnswers, setFilterAnswers] = useState<FilterAnswers>(ALL_YES);
+  // Фильтр 4 вопросов (§4.4 — «создание/редактирование цели»): у новой цели
+  // старт с дефолтных «да», у существующей — реальные сохранённые ответы
+  // (GoalOut отдаёт их поштучно), чтобы их можно было пересмотреть при
+  // редактировании, а не только увидеть агрегат out_of_filter на карточке.
+  const [filterAnswers, setFilterAnswers] = useState<FilterAnswers>(goal ? {
+    has_score: goal.filter_has_score, long_horizon: goal.filter_long_horizon,
+    matches_values: goal.filter_matches_values, uses_top_talents: goal.filter_uses_top_talents,
+  } : ALL_YES);
   const [showFilterDialog, setShowFilterDialog] = useState(false);
 
   const pocketOptions = (pockets.data ?? []).filter(p => p.name !== "Не распределено");
@@ -50,15 +53,19 @@ export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClo
       // Цель не обязана быть денежной — пустая сумма означает target_minor: null.
       target_minor: amount.trim() ? parseAmountInput(amount) : null,
       due_date: dueDate || null, pocket_id: pocketId || null, note,
+      // Фильтр шлём и при создании, и при редактировании — PATCH умеет
+      // сливать частичный filter с сохранённым, но раз тумблеры уже
+      // подгружены целиком (см. filterAnswers выше), шлём полный набор.
+      filter: { ...filterAnswers, override_conscious: overrideConscious },
     };
     // saved_minor шлём только без копилки: иначе перезатрём поле, которое всё равно не показывается
     // (и не станем парсить оставшийся в стейте текст скрытого поля).
     const body = pocketId ? base : { ...base, saved_minor: saved.trim() ? parseAmountInput(saved) : 0 };
-    return goal ? body : { ...body, currency, filter: { ...filterAnswers, override_conscious: overrideConscious } };
+    return goal ? body : { ...body, currency };
   };
   const save = useMutation({
     mutationFn: (overrideConscious: boolean) =>
-      goal ? api.patch(`/goals/${goal.id}`, buildBody(false)) : api.post("/goals", buildBody(overrideConscious)),
+      goal ? api.patch(`/goals/${goal.id}`, buildBody(overrideConscious)) : api.post("/goals", buildBody(overrideConscious)),
     onSuccess: done,
     onError: (e: Error) => setErr(errText(e.message)),
   });
@@ -73,10 +80,12 @@ export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClo
 
   // Все «да» → сохранить сразу, без диалога. Есть «нет» → сперва приговор
   // фильтра и явный выбор [Не брать] / [Беру осознанно] — решение всегда
-  // за пользователем, это не блокировка.
+  // за пользователем, это не блокировка. §4.4 говорит «создание/
+  // редактирование цели», поэтому гейт одинаков для обоих режимов: тумблеры
+  // теперь пересматриваемы и при правке существующей цели.
   const attemptSave = () => {
     setErr("");
-    if (!goal && verdict(filterAnswers).failed.length > 0) { setShowFilterDialog(true); return; }
+    if (verdict(filterAnswers).failed.length > 0) { setShowFilterDialog(true); return; }
     save.mutate(false);
   };
 
@@ -103,6 +112,7 @@ export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClo
             {altPaths.map((p, i) => (
               <div key={i} className="flex gap-2">
                 <input className={`${field} flex-1 min-w-0`} value={p}
+                  placeholder={`Путь ${i + 1}`} aria-label={`Альтернативный путь ${i + 1}`}
                   onChange={e => setAltPaths(a => a.map((x, j) => j === i ? e.target.value : x))} />
                 <button type="button" className="shrink-0 rounded-lg border border-line px-2.5 text-sm text-dim"
                   onClick={() => setAltPaths(a => a.filter((_, j) => j !== i))}>×</button>
@@ -136,27 +146,30 @@ export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClo
             <input className={`${field} mt-1`} type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />
           </label>
           <input className={field} placeholder="Заметка" value={note} onChange={e => setNote(e.target.value)} />
-          {!goal && (
-            <div className="rounded-lg border border-line p-3">
-              <div className="mb-2 text-xs font-medium text-dim">Фильтр цели (§4.4)</div>
-              <div className="flex flex-col gap-2">
-                {QUESTIONS.map(q => (
-                  <div key={q.key} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="flex-1">{q.text}</span>
-                    <div className="flex shrink-0 overflow-hidden rounded-lg border border-line text-xs">
-                      <button type="button"
-                        className={`px-2 py-1 ${filterAnswers[q.key] ? "bg-accent-dim text-accent" : "text-dim"}`}
-                        onClick={() => setFilterAnswers(a => ({ ...a, [q.key]: true }))}>да</button>
-                      <button type="button"
-                        className={`px-2 py-1 ${!filterAnswers[q.key] ? "bg-neg/20 text-neg" : "text-dim"}`}
-                        onClick={() => setFilterAnswers(a => ({ ...a, [q.key]: false }))}>нет</button>
-                    </div>
+          {/* §4.4 — «создание/редактирование цели»: тумблеры доступны и при
+              правке, с подгруженными сохранёнными ответами (см. filterAnswers). */}
+          <div className="rounded-lg border border-line p-3">
+            <div className="mb-2 text-xs font-medium text-dim">Фильтр цели (§4.4)</div>
+            <div className="flex flex-col gap-2">
+              {QUESTIONS.map(q => (
+                <div key={q.key} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="flex-1">{q.text}</span>
+                  <div className="flex shrink-0 overflow-hidden rounded-lg border border-line text-xs">
+                    <button type="button"
+                      className={`px-2 py-1 ${filterAnswers[q.key] ? "bg-accent-dim text-accent" : "text-dim"}`}
+                      onClick={() => setFilterAnswers(a => ({ ...a, [q.key]: true }))}>да</button>
+                    <button type="button"
+                      className={`px-2 py-1 ${!filterAnswers[q.key] ? "bg-neg/20 text-neg" : "text-dim"}`}
+                      onClick={() => setFilterAnswers(a => ({ ...a, [q.key]: false }))}>нет</button>
                   </div>
-                ))}
-              </div>
+                </div>
+              ))}
             </div>
-          )}
-          {err && <div className="text-sm text-neg">{err}</div>}
+          </div>
+          {/* Пока открыт диалог приговора, форма скрыта под затемнением —
+              ошибку показываем внутри самого диалога (см. ниже), а не тут,
+              иначе текст физически невидим за оверлеем. */}
+          {err && !showFilterDialog && <div className="text-sm text-neg">{err}</div>}
           <div className="mt-1 flex flex-wrap gap-2">
             {goal && goal.status !== "done" && (
               <button className="rounded-lg border border-accent/40 px-3 py-2 text-sm text-accent" disabled={finish.isPending}
@@ -174,8 +187,8 @@ export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClo
         </div>
       </div>
       {showFilterDialog && (
-        <GoalFilterDialog answers={filterAnswers} pending={save.isPending}
-          onCancel={() => setShowFilterDialog(false)}
+        <GoalFilterDialog answers={filterAnswers} pending={save.isPending} error={err}
+          onCancel={() => { setShowFilterDialog(false); setErr(""); }}
           onOverride={() => save.mutate(true)} />
       )}
     </div>

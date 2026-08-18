@@ -258,6 +258,15 @@ class GoalOut(BaseModel):
     alt_paths: list[str]
     out_of_filter: bool
     stale: bool
+    # Поштучные ответы фильтра 4 вопросов — нужны фронту, чтобы дать
+    # пересмотреть их при редактировании (форма иначе не знает, что показать
+    # в тумблерах). out_of_filter выше остаётся агрегатом для карточки;
+    # эти пять полей — источник истины для формы редактирования.
+    filter_has_score: bool
+    filter_long_horizon: bool
+    filter_matches_values: bool
+    filter_uses_top_talents: bool
+    filter_override_conscious: bool
 
 
 class TaskIn(BaseModel):

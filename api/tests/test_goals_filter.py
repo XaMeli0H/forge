@@ -125,6 +125,21 @@ async def test_patch_filter_without_override_conscious_key_does_not_500(client, 
     assert r.json()["out_of_filter"] is True
 
 
+async def test_get_returns_actual_filter_answers(client, session) -> None:
+    """Форма редактирования на фронте заполняет тумблеры этими полями —
+    агрегата out_of_filter для этого недостаточно, нужны сами ответы."""
+    gid = (await client.post("/goals", json=_goal(
+        filter=FULL | {"has_score": False, "override_conscious": True}))).json()["id"]
+
+    g = next(x for x in (await client.get("/goals")).json() if x["id"] == gid)
+
+    assert g["filter_has_score"] is False
+    assert g["filter_long_horizon"] is True
+    assert g["filter_matches_values"] is True
+    assert g["filter_uses_top_talents"] is True
+    assert g["filter_override_conscious"] is True
+
+
 async def test_create_goal_with_unknown_metric_is_rejected(client, session) -> None:
     bad = "00000000-0000-0000-0000-000000000000"
     r = await client.post("/goals", json=_goal(metric_id=bad))
