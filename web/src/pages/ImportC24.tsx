@@ -27,6 +27,10 @@ export default function ImportC24() {
   const [catChoice, setCatChoice] = useState<Record<string, string>>({});  // external_id → category_id
   const [skipped, setSkipped] = useState<Set<string>>(new Set());        // external_id
   const [anchorOf, setAnchorOf] = useState<Record<string, string>>({});  // external_id → external_id якоря
+  // §5: правило создаётся не автоматом при любом выборе категории, а по явному
+  // тапу на «создать правило?» — без этого множества любой ручной выбор молча
+  // запоминался бы навсегда, а спека просит именно предложение с одной кнопкой.
+  const [learnFor, setLearnFor] = useState<Set<string>>(new Set());
   const [result, setResult] = useState("");
   const [err, setErr] = useState("");
   const accId = accountId || accounts.data?.find(a => a.name === "C24")?.id || "";
@@ -38,7 +42,7 @@ export default function ImportC24() {
   const fileForm = () => { const f = new FormData(); f.append("file", file!); return f; };
   const doPreview = useMutation({
     mutationFn: () => api.post<ImportPreview>(`/imports/c24/preview?account_id=${accId}`, fileForm()),
-    onSuccess: p => { setPreview(p); setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setErr(""); },
+    onSuccess: p => { setPreview(p); setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setLearnFor(new Set()); setErr(""); },
     onError: (e: Error) => setErr(e.message),
   });
   const doCommit = useMutation({
@@ -58,7 +62,7 @@ export default function ImportC24() {
           external_id: extid,
           category_id: catId || undefined,
           merchant: catId ? r?.merchant : undefined,
-          learn: catId ? !r?.ask_always : undefined,
+          learn: catId ? learnFor.has(extid) : undefined,
           role: anchorOf[extid] ? "compensation" : undefined,
           anchor_external_id: anchorOf[extid] || undefined,
         };
@@ -69,7 +73,7 @@ export default function ImportC24() {
     onSuccess: r => {
       setResult(`Импортировано: ${r.inserted}, пропущено дублей: ${r.skipped}`);
       setErr("");
-      setPreview(null); setFile(null); setCatChoice({}); setSkipped(new Set()); setAnchorOf({});
+      setPreview(null); setFile(null); setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setLearnFor(new Set());
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
     },
@@ -130,6 +134,22 @@ export default function ImportC24() {
                   <option value="">категория?</option>
                   {categories.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
+                {/* §5: предложение появляется только при РУЧНОМ назначении категории
+                    (не при готовой из C24/правила) и не для переводов физлицам —
+                    там каждый раз своя категория, запоминать нечего */}
+                {r.external_id && catChoice[r.external_id] && !r.ask_always && (
+                  <button type="button"
+                    className={`shrink-0 rounded-lg border px-2 py-1.5 text-xs ${
+                      learnFor.has(r.external_id) ? "border-accent/60 text-accent" : "border-line text-dim"}`}
+                    onClick={() => setLearnFor(s => {
+                      const next = new Set(s);
+                      const id = r.external_id ?? "";
+                      if (next.has(id)) next.delete(id); else next.add(id);
+                      return next;
+                    })}>
+                    {learnFor.has(r.external_id) ? "правило будет создано ✓" : "создать правило для получателя?"}
+                  </button>
+                )}
                 {/* без external_id строку нечем адресовать в overrides — разметку не показываем, импортируется как есть */}
                 {r.external_id && r.amount_minor > 0 && (
                   <select className="w-full rounded-lg border border-line bg-srf2 px-2 py-1.5 text-xs sm:w-44"
