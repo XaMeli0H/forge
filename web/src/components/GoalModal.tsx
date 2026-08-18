@@ -10,6 +10,15 @@ const ALL_YES: FilterAnswers = {
   has_score: true, long_horizon: true, matches_values: true, uses_top_talents: true,
 };
 
+/** Ответы фильтра на момент открытия формы: новая цель стартует с дефолтных
+ * «да», существующая — с реально сохранённых (GoalOut отдаёт их поштучно). */
+function loadFilterAnswers(goal: GoalT | null): FilterAnswers {
+  return goal ? {
+    has_score: goal.filter_has_score, long_horizon: goal.filter_long_horizon,
+    matches_values: goal.filter_matches_values, uses_top_talents: goal.filter_uses_top_talents,
+  } : ALL_YES;
+}
+
 export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClose: () => void }) {
   const qc = useQueryClient();
   const pockets = useQuery({ queryKey: ["pockets"], queryFn: () => api.get<PocketT[]>("/pockets") });
@@ -28,14 +37,16 @@ export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClo
   const [dueDate, setDueDate] = useState(goal?.due_date ?? "");
   const [note, setNote] = useState(goal?.note ?? "");
   const [err, setErr] = useState("");
-  // Фильтр 4 вопросов (§4.4 — «создание/редактирование цели»): у новой цели
-  // старт с дефолтных «да», у существующей — реальные сохранённые ответы
-  // (GoalOut отдаёт их поштучно), чтобы их можно было пересмотреть при
-  // редактировании, а не только увидеть агрегат out_of_filter на карточке.
-  const [filterAnswers, setFilterAnswers] = useState<FilterAnswers>(goal ? {
-    has_score: goal.filter_has_score, long_horizon: goal.filter_long_horizon,
-    matches_values: goal.filter_matches_values, uses_top_talents: goal.filter_uses_top_talents,
-  } : ALL_YES);
+  // Фильтр 4 вопросов (§4.4 — «создание/редактирование цели»): тумблеры
+  // пересматриваемы и при правке существующей цели, не только при создании.
+  const [filterAnswers, setFilterAnswers] = useState<FilterAnswers>(() => loadFilterAnswers(goal));
+  // Снимок ответов на момент открытия формы — отдельно от filterAnswers и
+  // никогда не меняется после монтирования (см. attemptSave). Нужен, чтобы
+  // отличить «правлю опечатку в заметке, тумблеры не трогал» от «пересмотрел
+  // ответ»: у уже принятой «вне фильтра» цели правка любого другого поля не
+  // должна каждый раз требовать нового «Беру осознанно» — гейт пересраба-
+  // тывает только когда решение действительно меняется.
+  const [initialFilterAnswers] = useState<FilterAnswers>(() => loadFilterAnswers(goal));
   const [showFilterDialog, setShowFilterDialog] = useState(false);
 
   const pocketOptions = (pockets.data ?? []).filter(p => p.name !== "Не распределено");
@@ -78,15 +89,21 @@ export default function GoalModal({ goal, onClose }: { goal: GoalT | null; onClo
     onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
 
-  // Все «да» → сохранить сразу, без диалога. Есть «нет» → сперва приговор
-  // фильтра и явный выбор [Не брать] / [Беру осознанно] — решение всегда
-  // за пользователем, это не блокировка. §4.4 говорит «создание/
-  // редактирование цели», поэтому гейт одинаков для обоих режимов: тумблеры
-  // теперь пересматриваемы и при правке существующей цели.
+  // Диалог приговора — только когда ответы реально пересмотрены в этом
+  // открытии формы (изменились относительно initialFilterAnswers) и итог
+  // проваленный. Не трогал тумблеры — сохраняем как есть, даже если цель уже
+  // была «вне фильтра»: это не новое решение, а обычная правка другого поля,
+  // и пере-спрашивать «Беру осознанно» на каждый чих незачем (было найдено
+  // ревью: правка заметки у давно принятой цели требовала подтверждения
+  // заново — то же самое до бесконечности при любой мелкой правке).
   const attemptSave = () => {
     setErr("");
-    if (verdict(filterAnswers).failed.length > 0) { setShowFilterDialog(true); return; }
-    save.mutate(false);
+    const changed = QUESTIONS.some(q => filterAnswers[q.key] !== initialFilterAnswers[q.key]);
+    if (changed && verdict(filterAnswers).failed.length > 0) { setShowFilterDialog(true); return; }
+    // overrideConscious не трогаем задним числом: раз ответы не пересматривались
+    // в этом сеансе, шлём то, что уже было сохранено (для новой цели — false,
+    // но ALL_YES и так не проваливает фильтр, так что это не используется).
+    save.mutate(goal?.filter_override_conscious ?? false);
   };
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";
