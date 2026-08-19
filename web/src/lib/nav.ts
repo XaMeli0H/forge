@@ -24,6 +24,7 @@ export const FINANCE_TABS: NavItem[] = [
   { to: "/finance/investments", label: "Инвестиции", icon: "trend" },
   { to: "/finance/debts", label: "Долги", icon: "scale" },
   { to: "/finance/import", label: "Импорт C24", icon: "import" },
+  { to: "/finance/calibrate", label: "Калибровка", icon: "check" },
 ];
 
 // Старые адреса финансовых экранов — приложение стоит на телефонах как PWA
@@ -36,6 +37,7 @@ export const LEGACY_REDIRECTS: Record<string, string> = {
   "/debts": "/finance/debts",
   "/import": "/finance/import",
   "/categories": "/finance/categories",
+  "/calibrate": "/finance/calibrate",
 };
 
 export function isTabActive(to: string, pathname: string): boolean {

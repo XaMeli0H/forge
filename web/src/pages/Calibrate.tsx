@@ -64,8 +64,8 @@ export default function Calibrate() {
   };
 
   return (
-    <div className="p-4 md:p-6">
-      <h1 className="mb-1 text-lg font-semibold">Калибровка</h1>
+    <div>
+      {/* Заголовок и паддинг общие для раздела «Финансы» — рисует Finance.tsx */}
       <p className="mb-4 max-w-xl text-xs text-dim">
         Впиши фактические остатки — разница закроется служебной операцией «Калибровка».
         В «потрачено» она не попадёт. Пустые поля не трогаются.

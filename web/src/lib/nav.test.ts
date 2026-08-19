@@ -13,7 +13,7 @@ describe("nav model", () => {
   it("финансовое подменю накрывает все прежние финансовые экраны", () => {
     expect(FINANCE_TABS.map(t => t.to)).toEqual([
       "/finance/overview", "/finance/transactions", "/finance/accounts",
-      "/finance/categories", "/finance/investments", "/finance/debts", "/finance/import",
+      "/finance/categories", "/finance/investments", "/finance/debts", "/finance/import", "/finance/calibrate",
     ]);
   });
 
@@ -26,6 +26,7 @@ describe("nav model", () => {
       "/debts": "/finance/debts",
       "/import": "/finance/import",
       "/categories": "/finance/categories",
+      "/calibrate": "/finance/calibrate",
     });
   });
 

@@ -34,13 +34,13 @@ export default function App() {
           <Route path="investments" element={<Investments />} />
           <Route path="debts" element={<Debts />} />
           <Route path="import" element={<ImportC24 />} />
+          <Route path="calibrate" element={<Calibrate />} />
         </Route>
         <Route path="/goals" element={<Goals />} />
         {/* Как /tasks и /notes ниже — не в главной навигации, только по
             прямой ссылке: сюда ведёт блок «Обязательства» на Пульте. */}
         <Route path="/obligations" element={<Obligations />} />
         <Route path="/settings" element={<Settings />} />
-        <Route path="/calibrate" element={<Calibrate />} />
         {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
           <Route key={from} path={from} element={<Navigate to={to} replace />} />
         ))}
