@@ -72,6 +72,9 @@ export type ImportPreview = {
           kind: string }[];
   total: number; duplicates: number; needs_category: number; unmapped: string[];
 };
+export type MerchantRuleT = {
+  id: string; merchant_norm: string; category_id: string; category_name: string; created_at: string;
+};
 
 const BASE = "/api";
 

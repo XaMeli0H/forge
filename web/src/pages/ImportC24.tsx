@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type AccountT, type CategoryT, type ImportPreview, type PocketT, type Tx } from "../api/client";
+import { api, type AccountT, type CategoryT, type ImportPreview, type MerchantRuleT, type PocketT, type Tx } from "../api/client";
 import { buildImportOverrides } from "../lib/importOverrides";
 import { formatMinor } from "../lib/money";
 import { errText } from "../lib/errText";
@@ -12,6 +12,10 @@ export default function ImportC24() {
   const unattributed = useQuery({ queryKey: ["unattributed"], queryFn: () => api.get<Tx[]>("/transactions/unattributed") });
   const pockets = useQuery({ queryKey: ["pockets"], queryFn: () => api.get<PocketT[]>("/pockets") });
   const pocketOptions = (pockets.data ?? []).filter(p => p.name !== "Не распределено");
+  // Правила категоризации по получателю — свёрнуто по умолчанию: это не часть
+  // основного сценария импорта, а редкая ручная уборка (см. §5 отчёта задачи).
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const rules = useQuery({ queryKey: ["merchant-rules"], queryFn: () => api.get<MerchantRuleT[]>("/merchant-rules") });
   const [choice, setChoice] = useState<Record<string, string>>({});
   const attribute = useMutation({
     mutationFn: ({ id, pocketId }: { id: string; pocketId: string }) =>
@@ -63,6 +67,18 @@ export default function ImportC24() {
       setPreview(null); setFile(null); setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setDontLearn(new Set());
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
+    },
+    onError: (e: Error) => setErr(errText(e.message)),
+  });
+  const deleteRule = useMutation({
+    mutationFn: (id: string) => api.del(`/merchant-rules/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["merchant-rules"] });
+      // Открытый предпросмотр держит уже посчитанный needs_category по СТАРОМУ
+      // правилу — без перезапроса строка получателя молча продолжит показывать
+      // категорию от удалённого правила, пока файл не перезалит руками.
+      if (preview && file) doPreview.mutate();
+      setErr("");
     },
     onError: (e: Error) => setErr(errText(e.message)),
   });
@@ -212,6 +228,37 @@ export default function ImportC24() {
           </div>
         </div>
       )}
+
+      {/* Правила «получатель → категория» перебивают категорию из выписки —
+          свёрнуто по умолчанию, но всегда доступно: без этого блока их можно
+          было только переписать новым тапом, а не посмотреть или снять. */}
+      <div className="mt-6 w-full max-w-2xl">
+        <button type="button" onClick={() => setRulesOpen(o => !o)}
+          className="flex w-full items-center justify-between rounded-xl border border-line bg-srf px-3 py-2.5 text-left text-sm font-semibold">
+          <span>{rulesOpen ? "▾" : "▸"} Правила категоризации</span>
+          <span className="rounded-full bg-srf2 px-2 py-0.5 text-xs font-normal text-dim">{rules.data?.length ?? 0}</span>
+        </button>
+        {rulesOpen && (
+          <div className="mt-2 overflow-hidden rounded-xl border border-line">
+            {(rules.data ?? []).length === 0 ? (
+              <div className="p-3 text-sm text-dim">
+                Правил пока нет — они появятся, когда разметишь получателя при импорте.
+              </div>
+            ) : (
+              rules.data!.map(r => (
+                <div key={r.id} className="flex flex-wrap items-center gap-2 border-t border-line/60 bg-srf px-3 py-2 text-sm first:border-t-0">
+                  <span className="min-w-0 flex-1 truncate">{r.merchant_norm} → {r.category_name}</span>
+                  <button className="shrink-0 rounded-lg border border-neg/40 px-2 py-1.5 text-xs text-neg disabled:opacity-40"
+                    disabled={deleteRule.isPending}
+                    onClick={() => { if (confirm(`Удалить правило «${r.merchant_norm} → ${r.category_name}»?`)) deleteRule.mutate(r.id); }}>
+                    Удалить
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

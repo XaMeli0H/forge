@@ -345,6 +345,16 @@ class ObligationIn(BaseModel):
     force: bool = False
 
 
+class MerchantRuleOut(BaseModel):
+    """Правило «получатель → категория», обученное при импорте. Имя категории
+    отдаём готовым (джойн на бэке), чтобы фронт не делал второй запрос."""
+    id: uuid.UUID
+    merchant_norm: str
+    category_id: uuid.UUID
+    category_name: str
+    created_at: datetime
+
+
 class MetricPatch(BaseModel):
     title: str | None = None
     my_value: str | None = None
