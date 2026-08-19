@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Investment } from "../api/client";
 import { parseAmountInput } from "../lib/money";
 import { canSubmit } from "../lib/investmentForm";
+import { errText } from "../lib/errText";
 
 type Suggestion = { ticker: string; name: string; currency: string };
 
@@ -80,13 +81,13 @@ export default function InvestmentModal({ investment, onClose }: {
       });
     },
     onSuccess: done,
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
 
   const del = useMutation({
     mutationFn: () => api.del(`/investments/${investment!.id}`),
     onSuccess: done,
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";

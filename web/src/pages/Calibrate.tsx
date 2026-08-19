@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AccountT, type Summary } from "../api/client";
 import { type CalibRow, buildGroups, diffOf, isInvalid, pendingItems } from "../lib/calibrate";
 import { formatMinor } from "../lib/money";
+import { errText } from "../lib/errText";
 
 const field = "w-32 rounded-lg border bg-srf2 px-2.5 py-1.5 text-sm outline-none focus:border-accent/60";
 
@@ -54,7 +55,7 @@ export default function Calibrate() {
       qc.invalidateQueries({ queryKey: ["pockets"] });
       qc.invalidateQueries({ queryKey: ["transactions"] });
     },
-    onError: (e: Error) => { setErr(e.message); setApplied(null); },
+    onError: (e: Error) => { setErr(errText(e.message)); setApplied(null); },
   });
 
   const setDraft = (id: string, v: string) => {

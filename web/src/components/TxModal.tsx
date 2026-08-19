@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type AccountT, type CategoryT, type DebtT, type Tx } from "../api/client";
 import { formatMinor, parseAmountInput } from "../lib/money";
+import { errText } from "../lib/errText";
 
 export default function TxModal({ tx, accounts, cats, recent, debts, onClose, restricted }: {
   tx: Tx | null; accounts: AccountT[]; cats: CategoryT[];
@@ -38,21 +39,21 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
       return tx ? api.patch(`/transactions/${tx.id}`, body) : api.post("/transactions", body);
     },
     onSuccess: done,
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
   const del = useMutation({
     mutationFn: () => api.del(`/transactions/${tx!.id}`),
     onSuccess: done,
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
   const setRole = useMutation({
     mutationFn: (body: { role: string; offsets_transaction_id?: string; debt_id?: string }) =>
       api.post(`/transactions/${tx!.id}/role`, body),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   const clearRole = useMutation({
     mutationFn: () => api.del(`/transactions/${tx!.id}/role`),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   // Якорем может быть только обычная трата в той же валюте; сама операция в список
   // не идёт. Переводы, снятия наличных и долговые операции бэкенд отобьёт — не предлагаем.

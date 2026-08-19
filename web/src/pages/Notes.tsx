@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type NoteT } from "../api/client";
+import { errText } from "../lib/errText";
 
 const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
@@ -42,11 +43,11 @@ function NoteModal({ note, onClose }: { note: NoteT | null; onClose: () => void 
     mutationFn: () => note
       ? api.patch(`/notes/${note.id}`, { title, body })
       : api.post("/notes", { title, body }),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   const del = useMutation({
     mutationFn: () => api.del(`/notes/${note!.id}`),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";

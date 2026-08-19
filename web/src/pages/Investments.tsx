@@ -8,6 +8,7 @@ import { alertTriggered } from "../lib/alert";
 import { investmentIcon } from "../lib/investmentIcon";
 import { useSettings } from "../settings/SettingsContext";
 import InvestmentModal from "../components/InvestmentModal";
+import { errText } from "../lib/errText";
 
 const STALE_MS = 24 * 60 * 60 * 1000;
 const TTL_MS = 12 * 60 * 60 * 1000;
@@ -74,7 +75,7 @@ export default function Investments() {
       qc.invalidateQueries({ queryKey: ["summary"] });
       flashStatus(`обновлено ${res.updated}, ошибок ${res.failed.length}`);
     },
-    onError: (e: Error) => flashStatus(e.message),
+    onError: (e: Error) => flashStatus(errText(e.message)),
   });
 
   const importCases = useMutation({
@@ -88,7 +89,7 @@ export default function Investments() {
       qc.invalidateQueries({ queryKey: ["summary"] });
       flashStatus("импорт завершён");
     },
-    onError: (e: Error) => flashStatus(`импорт: ${e.message}`),
+    onError: (e: Error) => flashStatus(`импорт: ${errText(e.message)}`),
   });
 
   useEffect(() => {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type TaskT } from "../api/client";
 import { AppIcon } from "../components/AppIcon";
+import { errText } from "../lib/errText";
 
 // Свой короткий список: в lib/dates.ts месяцы в родительном падеже и для другого формата.
 const MONTHS_SHORT = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
@@ -56,11 +57,11 @@ function TaskModal({ task, onClose }: { task: TaskT; onClose: () => void }) {
   };
   const save = useMutation({
     mutationFn: () => api.patch(`/tasks/${task.id}`, { title, due_date: dueDate || null, note }),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   const del = useMutation({
     mutationFn: () => api.del(`/tasks/${task.id}`),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
 
   return (
@@ -108,12 +109,12 @@ export default function Tasks() {
       setTitle(""); setDueDate(""); setErr("");
       qc.invalidateQueries({ queryKey: ["tasks"] });
     },
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
   const toggle = useMutation({
     mutationFn: (t: TaskT) => api.patch(`/tasks/${t.id}`, { done: !t.done }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
 
   const canAdd = !!title.trim() && !add.isPending;

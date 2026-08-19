@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AccountT, type CategoryT, type ImportPreview, type PocketT, type Tx } from "../api/client";
 import { buildImportOverrides } from "../lib/importOverrides";
 import { formatMinor } from "../lib/money";
+import { errText } from "../lib/errText";
 
 export default function ImportC24() {
   const qc = useQueryClient();
@@ -46,7 +47,7 @@ export default function ImportC24() {
   const doPreview = useMutation({
     mutationFn: () => api.post<ImportPreview>(`/imports/c24/preview?account_id=${accId}`, fileForm()),
     onSuccess: p => { setPreview(p); setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setDontLearn(new Set()); setErr(""); },
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
   const doCommit = useMutation({
     mutationFn: () => {
@@ -63,7 +64,7 @@ export default function ImportC24() {
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
     },
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
 
   return (

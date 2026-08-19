@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AccountT, type DebtT } from "../api/client";
 import { parseAmountInput } from "../lib/money";
+import { errText } from "../lib/errText";
 
 function todayLocal(): string {
   const d = new Date();
@@ -43,15 +44,15 @@ export default function DebtModal({ debt, onClose }: {
         issued_at: issuedAt, due_date: dueDate || null, note, account_id: accountId || null,
       });
     },
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   const close = useMutation({
     mutationFn: () => api.post(`/debts/${debt!.id}/close`),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   const reopen = useMutation({
     mutationFn: () => api.post(`/debts/${debt!.id}/reopen`),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   const del = useMutation({
     mutationFn: () => api.del(`/debts/${debt!.id}`),
@@ -59,7 +60,7 @@ export default function DebtModal({ debt, onClose }: {
       ["debts", "summary", "transactions", "accounts", "pockets"].forEach(k => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     },
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => setErr(errText(e.message)),
   });
 
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";

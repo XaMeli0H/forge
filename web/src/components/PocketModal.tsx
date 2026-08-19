@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type PocketT } from "../api/client";
 import { parseAmountInput } from "../lib/money";
+import { errText } from "../lib/errText";
 
 export default function PocketModal({ pocket, parentId, onClose }: {
   pocket: PocketT | null; parentId: string; onClose: () => void;
@@ -23,11 +24,11 @@ export default function PocketModal({ pocket, parentId, onClose }: {
       return pocket ? api.patch(`/pockets/${pocket.id}`, body)
                     : api.post("/pockets", { ...body, parent_account_id: parentId });
     },
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   const adjust = useMutation({
     mutationFn: () => api.post(`/pockets/${pocket!.id}/adjust`, { actual_balance_minor: parseAmountInput(actual) }),
-    onSuccess: done, onError: (e: Error) => setErr(e.message),
+    onSuccess: done, onError: (e: Error) => setErr(errText(e.message)),
   });
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60";
   return (
