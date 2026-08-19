@@ -5,6 +5,12 @@ import { buildImportOverrides } from "../lib/importOverrides";
 import { formatMinor } from "../lib/money";
 import { errText } from "../lib/errText";
 
+// "2026-08-14T..." → "14.08" — привычный человеку формат даты в подписи совпадения.
+function ddmm(iso: string): string {
+  const [, m, d] = iso.slice(0, 10).split("-");
+  return `${d}.${m}`;
+}
+
 export default function ImportC24() {
   const qc = useQueryClient();
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: () => api.get<AccountT[]>("/accounts") });
@@ -55,7 +61,15 @@ export default function ImportC24() {
     mutationFn: () => api.post<ImportPreview>(`/imports/c24/preview?account_id=${accId}`, fileForm()),
     onSuccess: (p, keepMarkup) => {
       setPreview(p);
-      if (!keepMarkup) { setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setDontLearn(new Set()); }
+      if (!keepMarkup) {
+        setCatChoice({});
+        // Строки, похожие на уже занесённую руками операцию, заранее помечаем
+        // «пропустить» — но только на новом файле: при keepMarkup (перезапрос
+        // того же файла после правки правил) уже проставленные пользователем
+        // галочки трогать нельзя.
+        setSkipped(new Set(p.rows.filter(r => r.manual_match && r.external_id).map(r => r.external_id!)));
+        setAnchorOf({}); setDontLearn(new Set());
+      }
       setErr("");
     },
     onError: (e: Error) => setErr(errText(e.message)),
@@ -140,6 +154,14 @@ export default function ImportC24() {
                 <span className={`shrink-0 font-semibold ${r.amount_minor < 0 ? "text-neg" : "text-accent"}`}>
                   {formatMinor(r.amount_minor, currency)}
                 </span>
+                {/* Похоже на ручную запись — отпечаток такое не ловит (другое
+                    написание получателя), поэтому предупреждаем текстом и заранее
+                    ставим «пропустить» (см. seed skipped в doPreview.onSuccess). */}
+                {r.manual_match && (
+                  <span className="w-full basis-full text-xs text-dim">
+                    похоже на твою запись от {ddmm(r.manual_match.occurred_at)} — {formatMinor(r.manual_match.amount_minor, currency)}
+                  </span>
+                )}
                 <select
                   className={`w-full rounded-lg bg-srf2 px-2 py-1.5 text-xs sm:w-40 ${r.needs_category && !catChoice[r.external_id ?? ""] ? "border border-accent/50" : "border border-line"}`}
                   value={catChoice[r.external_id ?? ""] ?? r.category_id ?? ""}

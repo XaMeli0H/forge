@@ -65,11 +65,12 @@ export type Summary = {
   investments: { cost_base_minor: number; value_base_minor: number; count: number };
 };
 export type SeriesPoint = { at: string; value_base_minor: number; cost_base_minor?: number };
+export type ManualMatch = { id: string; occurred_at: string; amount_minor: number; merchant: string };
 export type ImportPreview = {
   rows: { booked: string; amount_minor: number; merchant: string; purpose: string;
           c24_category: string | null; category_id: string | null; category_name: string | null;
           needs_category: boolean; ask_always: boolean; external_id: string | null; duplicate: boolean;
-          kind: string }[];
+          kind: string; manual_match: ManualMatch | null }[];
   total: number; duplicates: number; needs_category: number; unmapped: string[];
 };
 export type MerchantRuleT = {

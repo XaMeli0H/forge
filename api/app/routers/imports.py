@@ -1,7 +1,7 @@
 import json
 import uuid
 from collections import Counter
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from sqlalchemy import select
@@ -15,6 +15,7 @@ from app import tx_roles
 from app.c24 import C24ParseError, C24Row, parse_c24_csv
 from app.db import get_session
 from app.dedupe import fingerprint
+from app.manual_match import DATE_TOLERANCE_DAYS, FileRow, ManualCandidate, match_manual
 from app.models import Account, Category, Debt, MerchantRule, Transaction
 
 router = APIRouter(prefix="/imports/c24", tags=["imports"])
@@ -110,24 +111,26 @@ async def preview(account_id: uuid.UUID, file: UploadFile, s: AsyncSession = Dep
             Account.kind == "pocket", Account.parent_account_id == acc.id,
             Account.name.in_(pocket_names)))
         pockets_by_name = {p.name: p for p in found}
-    routed: list[tuple[C24Row, str | None, str | None]] = []
+    routed: list[tuple[C24Row, str | None, str | None, uuid.UUID | None]] = []
     for row in rows:
         kn = _kontoname(row)
         if kn == main or not kn:
-            routed.append((row, None, _fp(acc.id, row)))
+            routed.append((row, None, _fp(acc.id, row), acc.id))
         else:
             p = pockets_by_name.get(kn)
-            routed.append((row, kn, _fp(p.id, row) if p else None))
-    fps = [fp for _, _, fp in routed if fp]
+            routed.append((row, kn, _fp(p.id, row) if p else None, p.id if p else None))
+    fps = [fp for _, _, fp, _ in routed if fp]
     target_ids = [acc.id] + [p.id for p in pockets_by_name.values()]
     existing = set(await s.scalars(select(Transaction.external_id).where(
         Transaction.account_id.in_(target_ids), Transaction.external_id.in_(fps)))) if fps else set()
+    manual_matches = await _match_manual(s, rows, routed, target_ids)
     out, unmapped = [], set()
-    for row, pocket, fp in routed:
+    for i, (row, pocket, fp, _target_id) in enumerate(routed):
         cat, needs = _resolve(row, cat_by_c24, merchant_rules)
         ask = c24_rules.always_ask(row.raw.get("Transaktionstyp", ""), row.amount_minor)
         if needs and not ask and row.c24_category:
             unmapped.add(row.c24_category)
+        mm = manual_matches.get(str(i))
         out.append({
             "booked": row.booked.isoformat(), "amount_minor": row.amount_minor,
             "merchant": row.merchant, "purpose": row.purpose,
@@ -140,11 +143,48 @@ async def preview(account_id: uuid.UUID, file: UploadFile, s: AsyncSession = Dep
             "duplicate": fp is not None and fp in existing,
             "kind": _kind(row),
             "pocket": pocket,
+            "manual_match": {
+                "id": mm.id, "occurred_at": mm.occurred_at.isoformat(),
+                "amount_minor": mm.amount_minor, "merchant": mm.merchant,
+            } if mm else None,
         })
     return {"rows": out, "total": len(out),
             "duplicates": sum(r["duplicate"] for r in out),
             "needs_category": sum(r["needs_category"] for r in out),
             "unmapped": sorted(unmapped)}
+
+
+async def _match_manual(
+    s: AsyncSession,
+    rows: list[C24Row],
+    routed: list[tuple[C24Row, str | None, str | None, uuid.UUID | None]],
+    target_ids: list[uuid.UUID],
+) -> dict[str, ManualCandidate]:
+    """Ручные операции (source != csv_c24) целевых счетов файла в окне дат ±1
+    день — одним запросом, а не по строке за раз (в реальной выписке их сотни)."""
+    if not rows or not target_ids:
+        return {}
+    booked_dates = [row.booked for row in rows]
+    window = timedelta(days=DATE_TOLERANCE_DAYS)
+    start = datetime.combine(min(booked_dates) - window, time.min, timezone.utc)
+    end = datetime.combine(max(booked_dates) + window, time.max, timezone.utc)
+    manual_txs = list(await s.scalars(select(Transaction).where(
+        Transaction.account_id.in_(target_ids),
+        Transaction.source != "csv_c24",
+        Transaction.occurred_at >= start, Transaction.occurred_at <= end)))
+    if not manual_txs:
+        return {}
+    candidates = [
+        ManualCandidate(id=str(t.id), account_id=str(t.account_id),
+                         occurred_at=t.occurred_at, amount_minor=t.amount_minor, merchant=t.merchant)
+        for t in manual_txs
+    ]
+    file_rows = [
+        FileRow(key=str(i), account_id=str(target_id), booked=row.booked, amount_minor=row.amount_minor)
+        for i, (row, _pocket, _fp, target_id) in enumerate(routed)
+        if target_id is not None
+    ]
+    return match_manual(file_rows, candidates)
 
 
 async def _apply_overrides(

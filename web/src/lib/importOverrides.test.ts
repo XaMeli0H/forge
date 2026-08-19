@@ -6,7 +6,7 @@ function row(over: Partial<ImportPreviewRow>): ImportPreviewRow {
     booked: "2026-08-10", amount_minor: -1500, merchant: "Kiosk", purpose: "",
     c24_category: null, category_id: null, category_name: null,
     needs_category: true, ask_always: false, external_id: "e1", duplicate: false,
-    kind: "regular",
+    kind: "regular", manual_match: null,
     ...over,
   };
 }
