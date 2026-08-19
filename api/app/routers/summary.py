@@ -70,13 +70,24 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
 
     open_debts = list(await s.scalars(select(Debt).where(Debt.status == "open")))
     lent_open = borrowed_open = overdue_count = 0
+    debts_fx_partial = False
     next_due: Debt | None = None
     for d in open_debts:
+        # Гасим в валюте долга, конвертируем уже остаток: 4 500 ₴ — это не
+        # 4 500 €, а без конвертации итог раздувался в десятки раз и расходился
+        # с метрикой долгов на Пульте, которая курс учитывает.
         remaining = max(d.amount_minor - await debts_service.repaid(s, d), 0)
+        try:
+            remaining_eur, _ = await fx.to_eur_minor(remaining, d.currency, today)
+        except fx.FxUnavailable:
+            # НБУ лёг — исключаем валюту из суммы и сигналим фронту, как это
+            # уже сделано для инвестиций. Ронять Пульт из-за курса нельзя.
+            debts_fx_partial = True
+            continue
         if d.direction == "lent":
-            lent_open += remaining
+            lent_open += remaining_eur
         else:
-            borrowed_open += remaining
+            borrowed_open += remaining_eur
         if d.due_date is not None:
             if d.due_date < today:
                 overdue_count += 1
@@ -92,6 +103,8 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
             "direction": next_due.direction,
         } if next_due else None,
     }
+    if debts_fx_partial:
+        out["debts"]["fx_partial"] = True
 
     # Инвестиции — сумма по активным позициям, сгруппированная по валюте (обычно
     # 1-2 валюты за запрос), каждая конвертируется в EUR через fx (кэш по
