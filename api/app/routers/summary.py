@@ -80,10 +80,12 @@ async def summary(display: str | None = None, s: AsyncSession = Depends(get_sess
         try:
             remaining_eur, _ = await fx.to_eur_minor(remaining, d.currency, today)
         except fx.FxUnavailable:
-            # НБУ лёг — исключаем валюту из суммы и сигналим фронту, как это
-            # уже сделано для инвестиций. Ронять Пульт из-за курса нельзя.
+            # НБУ лёг — исключаем валюту ТОЛЬКО из денежной суммы и сигналим
+            # фронту, как уже сделано для инвестиций. Просрочка и ближайший
+            # дедлайн от курса не зависят: пропустить долг целиком означало бы
+            # сказать «просрочек нет», когда они есть.
             debts_fx_partial = True
-            continue
+            remaining_eur = 0
         if d.direction == "lent":
             lent_open += remaining_eur
         else:

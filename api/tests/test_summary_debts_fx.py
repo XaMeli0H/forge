@@ -78,6 +78,26 @@ async def test_unavailable_rate_degrades_partially(client, session, monkeypatch)
     assert r.json()["debts"]["fx_partial"] is True
 
 
+async def test_unconvertible_debt_still_counts_as_overdue(
+    client, session, monkeypatch,
+) -> None:
+    """Просрочка от курса не зависит. Выкидывать долг целиком означало бы
+    сказать «просрочек нет» ровно тогда, когда они есть."""
+    async def boom(d: date) -> Decimal:
+        raise fx.FxUnavailable("НБУ недоступен")
+    monkeypatch.setattr(fx, "_fetch_uah_per_eur", boom)
+    fx._cache.clear()
+    d = await _debt(session, currency="UAH", amount=450000)
+    d.due_date = date(2020, 1, 1)          # заведомо просрочен
+    await session.commit()
+
+    body = (await client.get("/summary")).json()["debts"]
+
+    assert body["lent_open_minor"] == 0        # в сумму не попал — курса нет
+    assert body["overdue_count"] == 1          # но просрочку видно
+    assert body["next_due"]["counterparty"] == "Рома"
+
+
 async def test_repaid_part_is_subtracted_before_conversion(
     client, session, monkeypatch,
 ) -> None:

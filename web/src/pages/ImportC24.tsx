@@ -48,9 +48,16 @@ export default function ImportC24() {
     r => !r.duplicate && !skipped.has(r.external_id ?? "")).length;
 
   const fileForm = () => { const f = new FormData(); f.append("file", file!); return f; };
-  const doPreview = useMutation({
+  // keepMarkup=true — перезапрос того же файла после удаления правила: разметку,
+  // которую пользователь уже проставил руками, стирать нельзя. Сброс нужен только
+  // при заливке нового файла, где старые пометки относились бы к чужим строкам.
+  const doPreview = useMutation<ImportPreview, Error, boolean | void>({
     mutationFn: () => api.post<ImportPreview>(`/imports/c24/preview?account_id=${accId}`, fileForm()),
-    onSuccess: p => { setPreview(p); setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setDontLearn(new Set()); setErr(""); },
+    onSuccess: (p, keepMarkup) => {
+      setPreview(p);
+      if (!keepMarkup) { setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setDontLearn(new Set()); }
+      setErr("");
+    },
     onError: (e: Error) => setErr(errText(e.message)),
   });
   const doCommit = useMutation({
@@ -67,6 +74,9 @@ export default function ImportC24() {
       setPreview(null); setFile(null); setCatChoice({}); setSkipped(new Set()); setAnchorOf({}); setDontLearn(new Set());
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
+      // Коммит импорта создаёт правила по отмеченным получателям — без этого
+      // блок правил остался бы с нулём, хотя правила уже есть.
+      qc.invalidateQueries({ queryKey: ["merchant-rules"] });
     },
     onError: (e: Error) => setErr(errText(e.message)),
   });
@@ -77,7 +87,7 @@ export default function ImportC24() {
       // Открытый предпросмотр держит уже посчитанный needs_category по СТАРОМУ
       // правилу — без перезапроса строка получателя молча продолжит показывать
       // категорию от удалённого правила, пока файл не перезалит руками.
-      if (preview && file) doPreview.mutate();
+      if (preview && file) doPreview.mutate(true);
       setErr("");
     },
     onError: (e: Error) => setErr(errText(e.message)),
