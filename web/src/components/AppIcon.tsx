@@ -15,7 +15,8 @@ export type AppIconName =
   | "logout"
   | "target"
   | "check"
-  | "note";
+  | "note"
+  | "chevron";
 
 const PATHS: Record<AppIconName, ReactNode> = {
   home: (
@@ -107,6 +108,11 @@ const PATHS: Record<AppIconName, ReactNode> = {
       <polyline points="3 17 5 19 9 15" />
       <line x1="13" x2="21" y1="7" y2="7" />
       <line x1="13" x2="21" y1="17" y2="17" />
+    </>
+  ),
+  chevron: (
+    <>
+      <polyline points="6 9 12 15 18 9" />
     </>
   ),
   note: (

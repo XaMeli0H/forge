@@ -1,3 +1,4 @@
+import type { Tx } from "../api/client";
 export type CategoryStatItem = {
   category_id: string | null;
   name: string | null;
@@ -49,4 +50,20 @@ export function rankCategories(items: CategoryStatItem[]): {
     .sort((a, b) => b.spend_minor - a.spend_minor);
 
   return { rows, total_minor, prev_total_minor };
+}
+
+/** Тратой считается то же, что и в `spent_expr()` (api/app/stats.py): обычный
+ * расход и компенсация с любым знаком. Переводы, долговые проводки и доходы —
+ * не траты. Разойдётся с бэкендом — сумма раскрытых строк перестанет сходиться
+ * с числом в шапке категории. */
+export function isSpendTx(tx: Tx): boolean {
+  return tx.kind === "compensation" || (tx.kind === "regular" && tx.amount_base_minor < 0);
+}
+
+/** Операции категории за месяц, крупные траты сверху. `key` — как у `CategoryRow`:
+ * id категории либо `"none"` для операций без категории. */
+export function txsForCategory(txs: Tx[], key: string): Tx[] {
+  return txs
+    .filter(t => isSpendTx(t) && (t.category_id ?? "none") === key)
+    .sort((a, b) => (0 - b.amount_base_minor) - (0 - a.amount_base_minor));
 }
