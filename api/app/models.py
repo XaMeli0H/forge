@@ -3,7 +3,8 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger, Date, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint, func,
+    BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Numeric, String, Text,
+    UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -153,6 +154,13 @@ class Goal(Base):
         DateTime(timezone=True), nullable=True)
     alt_paths: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
 
+    # Цель — это ещё и проект верхнего уровня для досок (см. Board.goal_id),
+    # поэтому у неё появились цвет, ручной порядок в списке и архив.
+    color: Mapped[str] = mapped_column(Text, default="", server_default="")
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+
 
 class Task(Base):
     __tablename__ = "tasks"
@@ -220,3 +228,146 @@ class DailyVisit(Base):
     """Стрик заходов. Дата — в таймзоне пользователя (Europe/Berlin)."""
     __tablename__ = "daily_visits"
     date: Mapped[date] = mapped_column(Date, primary_key=True)
+
+
+class Board(Base):
+    """Доска канбана.
+
+    goal_id = NULL — доска без цели («Входящие», быт, разовое). Не всё в жизни
+    висит на цели, а псевдоцель «Входящие» ломала бы §4.4: у цели обязателен
+    непустой year_vision, и она засоряла бы список целей и фильтр.
+    """
+    __tablename__ = "boards"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    goal_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("goals.id", ondelete="CASCADE"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BoardColumn(Base):
+    """Колонка доски.
+
+    Таблица называется board_columns, а не columns: последнее пересекается с
+    information_schema.columns и делает сырые SQL-запросы двусмысленными.
+
+    is_done — единственный источник правды про «выполнено»: карточка в такой
+    колонке считается сделанной. Отдельная галочка на карточке рядом с
+    положением на доске дала бы два состояния, которые неизбежно разъедутся.
+    """
+    __tablename__ = "board_columns"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("boards.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+    color: Mapped[str] = mapped_column(Text, default="", server_default="")
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Мягкий лимит: превышение подсвечивается, но переносить не запрещает —
+    # это личное приложение, а не корпоративный процесс.
+    wip_limit: Mapped[int | None] = mapped_column(nullable=True)
+    is_done: Mapped[bool] = mapped_column(default=False, server_default="false")
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+
+
+class Card(Base):
+    """Карточка задачи.
+
+    Подзадача — это та же карточка с parent_card_id и без колонки. Одно
+    понятие вместо двух: подзадачу можно «повысить» до карточки, просто задав
+    ей колонку. CHECK гарантирует, что карточка ровно в одном из двух
+    состояний — иначе «где она находится» перестало бы иметь один ответ.
+
+    Цель не хранится на карточке: она выводится по цепочке
+    карточка → колонка → доска → цель. Один путь вместо двух — рассинхрону
+    взяться неоткуда.
+    """
+    __tablename__ = "cards"
+    __table_args__ = (
+        CheckConstraint(
+            "(column_id IS NULL) <> (parent_card_id IS NULL)",
+            name="ck_card_column_xor_parent"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    column_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("board_columns.id", ondelete="CASCADE"), nullable=True, index=True)
+    parent_card_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("cards.id", ondelete="CASCADE"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    priority: Mapped[str] = mapped_column(Text, default="none", server_default="none")
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    done: Mapped[bool] = mapped_column(default=False, server_default="false")
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Короткое правило вместо RRULE: daily | every:3d | weekly:mo,we,fr |
+    # monthly:15 | yearly:03-08. Полный RRULE тянет зависимость ради случаев,
+    # которых в личном планировщике не бывает.
+    repeat_rule: Mapped[str | None] = mapped_column(Text, nullable=True)
+    repeat_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class Label(Base):
+    """Метка. Глобальная, не привязана к цели: приложение однопользовательское,
+    а доски без цели иначе остались бы вообще без меток."""
+    __tablename__ = "labels"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(Text)
+    color: Mapped[str] = mapped_column(Text, default="", server_default="")
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class CardLabel(Base):
+    __tablename__ = "card_labels"
+    card_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cards.id", ondelete="CASCADE"), primary_key=True)
+    label_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("labels.id", ondelete="CASCADE"), primary_key=True)
+
+
+class CardComment(Base):
+    __tablename__ = "card_comments"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    card_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CardEvent(Base):
+    """Журнал активности карточки. payload свободной формы (JSONB), потому что
+    у разных событий разные поля: у moved — имена колонок, у renamed — старое
+    и новое название."""
+    __tablename__ = "card_events"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    card_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CardAttachment(Base):
+    """Вложение. storage_key — относительный путь внутри attachments_dir,
+    filename — оригинальное имя от клиента (только для показа и скачивания,
+    на диск оно никогда не попадает)."""
+    __tablename__ = "card_attachments"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    card_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    filename: Mapped[str] = mapped_column(Text)
+    mime: Mapped[str] = mapped_column(Text, default="", server_default="")
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    storage_key: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
