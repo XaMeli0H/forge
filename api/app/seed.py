@@ -1,4 +1,4 @@
-"""Стартовые данные. Счета идемпотентно по имени; у категорий c24_names
+"""Стартовые данные. Счета идемпотентно по имени; у категорий c24_names и kind
 перезаписываются (upsert маппинга), имя/иконка существующих не трогаются."""
 import asyncio
 
@@ -11,20 +11,27 @@ from app.models import Account, Category, Metric
 ACCOUNTS = [("C24", "EUR", "bank"), ("Монобанк", "UAH", "bank"), ("Наличные", "EUR", "cash")]
 # c24_names — ТОЧНЫЕ строки колонки Kategorie реального экспорта C24
 # (включая пробел после слэша в "Restaurant/ Café/ Bar" и "Bankkarten/ -konten").
-CATEGORIES: list[tuple[str, str, list[str]]] = [
-    ("Продукты", "🛒", ["Lebensmittel"]),
-    ("Транспорт", "🚕", ["Mobilität"]),
-    ("Жильё", "🏠", ["Wohnen & Haushalt", "Internet & Mobilfunk", "Wohnen", "Miete"]),
-    ("Подписки", "🔁", ["Abonnements", "Streaming"]),
-    ("Кафе и рестораны", "🍽", ["Restaurant/ Café/ Bar", "Gastronomie"]),
-    ("Здоровье", "🩺", ["Gesundheit", "Apotheke"]),
-    ("Развлечения", "🎬", ["Freizeit & Unterhaltung", "Reisen & Urlaub"]),
-    ("Покупки", "🛍", ["Shopping"]),
-    ("Доход", "💼", ["Weitere Einnahmen", "Einkommen", "Gehalt"]),
-    ("Переводы", "↔️", ["Umbuchung", "Bargeld"]),
-    ("Прочее", "▫️", ["Weitere Ausgaben", "Bankkarten/ -konten"]),
-    ("Уход за собой", "💈", ["Wellness & Beauty"]),
-    ("Гадость", "🚬", []),
+# kind: expense — расходная, income — доходная, transfer — служебная для
+# переводов. Форма операции показывает список под выбранный тумблер.
+CATEGORIES: list[tuple[str, str, list[str], str]] = [
+    ("Продукты", "🛒", ["Lebensmittel"], "expense"),
+    ("Транспорт", "🚕", ["Mobilität"], "expense"),
+    ("Жильё", "🏠", ["Wohnen & Haushalt", "Internet & Mobilfunk", "Wohnen", "Miete"], "expense"),
+    ("Подписки", "🔁", ["Abonnements", "Streaming"], "expense"),
+    ("Кафе и рестораны", "🍽", ["Restaurant/ Café/ Bar", "Gastronomie"], "expense"),
+    ("Здоровье", "🩺", ["Gesundheit", "Apotheke"], "expense"),
+    ("Развлечения", "🎬", ["Freizeit & Unterhaltung", "Reisen & Urlaub"], "expense"),
+    ("Покупки", "🛍", ["Shopping"], "expense"),
+    ("Доход", "💼", ["Weitere Einnahmen", "Einkommen"], "income"),
+    ("Зарплата", "🏦", ["Gehalt"], "income"),
+    ("Подработка", "🛠", [], "income"),
+    ("Возврат и кэшбэк", "↩️", [], "income"),
+    ("Подарок", "🎁", [], "income"),
+    ("Проценты и дивиденды", "📈", [], "income"),
+    ("Переводы", "↔️", ["Umbuchung", "Bargeld"], "transfer"),
+    ("Прочее", "▫️", ["Weitere Ausgaben", "Bankkarten/ -konten"], "expense"),
+    ("Уход за собой", "💈", ["Wellness & Beauty"], "expense"),
+    ("Гадость", "🚬", [], "expense"),
 ]
 # Стартовые метрики табло «ты против соперника» (§4.3): расходы день-к-дню
 # против прошлого месяца, норма сбережений против таргета, долги против нуля,
@@ -42,12 +49,13 @@ async def apply(s: AsyncSession) -> None:
     for name, cur, kind in ACCOUNTS:
         if not await s.scalar(select(Account).where(Account.name == name)):
             s.add(Account(name=name, currency=cur, kind=kind))
-    for name, icon, c24 in CATEGORIES:
+    for name, icon, c24, kind in CATEGORIES:
         existing = await s.scalar(select(Category).where(Category.name == name))
         if existing:
             existing.c24_names = c24  # идемпотентный upsert маппинга
+            existing.kind = kind
         else:
-            s.add(Category(name=name, icon=icon, c24_names=c24))
+            s.add(Category(name=name, icon=icon, c24_names=c24, kind=kind))
     for title, unit, auto_kind, rival_kind, rival_label, rival_value, direction, order in METRICS:
         # Ключ идемпотентности — auto_kind, а не title: PATCH /metrics/{id}
         # разрешает переименовать карточку, и повторный деплой с поиском по

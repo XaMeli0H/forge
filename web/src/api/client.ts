@@ -4,7 +4,11 @@ export type AccountT = {
   id: string; name: string; currency: string; kind: string; is_active: boolean;
   parent_account_id: string | null; target_minor: number | null;
 };
-export type CategoryT = { id: string; name: string; icon: string; parent_id: string | null };
+// kind: expense | income | transfer — под какой тумблер формы операции
+// показывать категорию; transfer служебная, руками не выбирается.
+export type CategoryT = {
+  id: string; name: string; icon: string; parent_id: string | null; kind: string;
+};
 export type Tx = {
   id: string; account_id: string; amount_minor: number; currency: string;
   amount_base_minor: number; occurred_at: string; merchant: string; note: string;

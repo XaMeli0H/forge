@@ -23,6 +23,7 @@ class CategoryOut(BaseModel):
     name: str
     icon: str
     parent_id: uuid.UUID | None
+    kind: str
 
 
 class TxIn(BaseModel):

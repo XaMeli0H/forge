@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type AccountT, type CategoryT, type DebtT, type Tx } from "../api/client";
 import { formatMinor, parseAmountInput } from "../lib/money";
+import { categoryOptions } from "../lib/txCategories";
 import { errText } from "../lib/errText";
 
 export default function TxModal({ tx, accounts, cats, recent, debts, onClose, restricted }: {
@@ -22,6 +23,9 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
   const done = () => {
     qc.invalidateQueries({ queryKey: ["transactions"] });
     qc.invalidateQueries({ queryKey: ["summary"] });
+    // Разрез «По категориям» правится прямо из своей же карточки — без этого
+    // строка обновилась бы, а сумма в её шапке осталась старой.
+    qc.invalidateQueries({ queryKey: ["stats-categories"] });
     onClose();
   };
   const save = useMutation({
@@ -63,6 +67,15 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
   // У компенсации категорию ведёт якорь: править её нечем, «Сохранить» дало бы 400.
   const isCompensation = tx?.role === "compensation";
 
+  // Переключили расход/доход — категория другого типа больше не подходит,
+  // и пусть лучше уедет пустая, чем доход с «Продуктами».
+  const switchKind = (expense: boolean) => {
+    setExpense(expense);
+    const kind = expense ? "expense" : "income";
+    if (categoryId && (cats.find(c => c.id === categoryId)?.kind || "expense") !== kind) setCategoryId("");
+  };
+  const options = categoryOptions(cats, { isExpense, selectedId: categoryId, restricted });
+
   const field = "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60 disabled:opacity-50";
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center" onClick={onClose}>
@@ -73,8 +86,8 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
           : restricted && <p className="mb-2 text-xs text-dim">Перевод/долговая операция — доступна только категория.</p>}
         <div className="flex flex-col gap-2.5">
           <div className="flex gap-2">
-            <button disabled={restricted} className={`flex-1 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50 ${isExpense ? "border-neg/50 text-neg" : "border-line text-dim"}`} onClick={() => setExpense(true)}>Расход</button>
-            <button disabled={restricted} className={`flex-1 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50 ${!isExpense ? "border-accent/60 text-accent" : "border-line text-dim"}`} onClick={() => setExpense(false)}>Доход</button>
+            <button disabled={restricted} className={`flex-1 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50 ${isExpense ? "border-neg/50 text-neg" : "border-line text-dim"}`} onClick={() => switchKind(true)}>Расход</button>
+            <button disabled={restricted} className={`flex-1 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50 ${!isExpense ? "border-accent/60 text-accent" : "border-line text-dim"}`} onClick={() => switchKind(false)}>Доход</button>
           </div>
           <input className={field} placeholder="Сумма, напр. 34,90" value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" disabled={restricted} />
           <select className={field} value={accountId} onChange={e => setAccountId(e.target.value)} disabled={restricted}>
@@ -84,7 +97,7 @@ export default function TxModal({ tx, accounts, cats, recent, debts, onClose, re
           <input className={field} placeholder="Контрагент" value={merchant} onChange={e => setMerchant(e.target.value)} disabled={restricted} />
           <select className={field} value={categoryId} onChange={e => setCategoryId(e.target.value)} disabled={isCompensation}>
             <option value="">Без категории</option>
-            {cats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+            {options.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
           </select>
           {err && <div className="text-sm text-neg">{err}</div>}
           {tx && (
