@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type BoardT, type GoalT } from "../../api/client";
+import Celebration from "../../components/Celebration";
 import GoalModal from "../../components/GoalModal";
 import ChecklistItem from "../../components/goal/ChecklistItem";
 import ChecklistWizard from "../../components/goal/ChecklistWizard";
@@ -21,6 +22,7 @@ export default function GoalView() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   const [wizard, setWizard] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
   const [err, setErr] = useState("");
 
   const key = ["goal", goalId];
@@ -139,7 +141,15 @@ export default function GoalView() {
         }} />
       )}
       {wizard && (
-        <ChecklistWizard goal={g} onGoal={applyGoal} onClose={() => setWizard(false)} />
+        <ChecklistWizard goal={g} onGoal={applyGoal}
+          onCompleted={() => setCelebrating(true)}
+          onClose={() => setWizard(false)} />
+      )}
+      {/* Плашка живёт здесь, а не в мастере: «Готово» закрывает мастер, и
+          вместе с ним исчезла бы плашка, которую никто не успел увидеть. */}
+      {celebrating && (
+        <Celebration text={`Цель проработана: ${g.checklist_total} из ${g.checklist_total}`}
+          onDone={() => setCelebrating(false)} />
       )}
     </div>
   );

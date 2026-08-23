@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { GoalT } from "../../api/client";
-import Celebration from "../Celebration";
 import ChecklistEditor from "./ChecklistEditor";
 import { useEscape } from "../../lib/useEscape";
 import { remainingSteps, type ChecklistDef } from "../../lib/goalChecklist";
@@ -9,8 +8,14 @@ import { remainingSteps, type ChecklistDef } from "../../lib/goalChecklist";
 // скролла на телефоне. То, ради чего всё затевалось — в списке из семнадцати
 // строк глаз всё равно теряется.
 
-export default function ChecklistWizard({ goal, onGoal, onClose }: {
-  goal: GoalT; onGoal: (g: GoalT) => void; onClose: () => void;
+export default function ChecklistWizard({ goal, onGoal, onCompleted, onClose }: {
+  goal: GoalT;
+  onGoal: (g: GoalT) => void;
+  /** Закрыт последний непроработанный пункт. Празднование показывает экран
+   *  цели, а не мастер: иначе «Готово» закрывает мастер вместе с плашкой, и
+   *  увидеть её невозможно. */
+  onCompleted: () => void;
+  onClose: () => void;
 }) {
   useEscape(onClose);
   // Список фиксируется на момент открытия: если пересчитывать его на каждую
@@ -18,7 +23,6 @@ export default function ChecklistWizard({ goal, onGoal, onClose }: {
   // на его место.
   const [steps] = useState<ChecklistDef[]>(() => remainingSteps(goal.checklist));
   const [at, setAt] = useState(0);
-  const [celebrating, setCelebrating] = useState(false);
 
   const def = steps[at];
   const item = goal.checklist.find((i) => i.key === def?.key);
@@ -37,7 +41,7 @@ export default function ChecklistWizard({ goal, onGoal, onClose }: {
     const wasIncomplete = goal.checklist_done < goal.checklist_total;
     onGoal(fresh);
     if (wasIncomplete && fresh.checklist_done === fresh.checklist_total) {
-      setCelebrating(true);
+      onCompleted();
     }
   };
 
@@ -84,11 +88,6 @@ export default function ChecklistWizard({ goal, onGoal, onClose }: {
           {last ? "Готово" : "Дальше"}
         </button>
       </div>
-
-      {celebrating && (
-        <Celebration text="Цель проработана: 17 из 17"
-          onDone={() => setCelebrating(false)} />
-      )}
     </div>
   );
 }
