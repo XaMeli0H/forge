@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api, type BoardFullT, type CardT } from "../../api/client";
 import { errText } from "../../lib/errText";
+import { useEscape } from "../../lib/useEscape";
 import CardActivity from "./CardActivity";
 import CardAttachments from "./CardAttachments";
 import LabelPicker from "./LabelPicker";
@@ -25,6 +26,7 @@ const PRIORITIES: { value: string; label: string }[] = [
 export default function CardModal({ cardId, boardKey, onClose }: {
   cardId: string; boardKey: QueryKey; onClose: () => void;
 }) {
+  useEscape(onClose);
   const qc = useQueryClient();
   const key = ["card", cardId];
   const card = useQuery({ queryKey: key, queryFn: () => api.get<CardT>(`/cards/${cardId}`) });

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type ColumnT } from "../../api/client";
 import { errText } from "../../lib/errText";
+import { useEscape } from "../../lib/useEscape";
 
 // Настройки колонки. Флаг «карточки здесь выполнены» — это и есть признак
 // готовности: отдельной галочки на карточке нет, иначе положение на доске и
@@ -15,6 +16,7 @@ const COLORS = ["", "#58e0c8", "#7aa2f7", "#e0af68", "#f7768e", "#9ece6a"];
 export default function ColumnMenu({ column, boardId, onClose }: {
   column: ColumnT; boardId: string; onClose: () => void;
 }) {
+  useEscape(onClose);
   const qc = useQueryClient();
   const [name, setName] = useState(column.name);
   const [color, setColor] = useState(column.color);

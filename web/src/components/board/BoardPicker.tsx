@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api, type BoardT, type GoalT } from "../../api/client";
 import { AppIcon } from "../AppIcon";
 import { errText } from "../../lib/errText";
+import { useEscape } from "../../lib/useEscape";
 import { boardPath } from "../../lib/nav";
 
 // Выбор доски: снизу лист на телефоне, окно по центру на десктопе — тот же
@@ -29,6 +30,7 @@ function Row({ label, hint, active, onClick }: {
 export default function BoardPicker({ currentId, onClose }: {
   currentId?: string; onClose: () => void;
 }) {
+  useEscape(onClose);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api.get<BoardT[]>("/boards") });

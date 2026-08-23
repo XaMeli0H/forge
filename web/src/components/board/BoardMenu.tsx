@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api, type BoardFullT } from "../../api/client";
 import { errText } from "../../lib/errText";
+import { useEscape } from "../../lib/useEscape";
 
 // Меню доски: переименовать, добавить колонку, архивировать, удалить.
 // Архив — основной путь: доска с историей карточек не должна исчезать по
@@ -12,6 +13,7 @@ const FIELD =
   "w-full rounded-lg border border-line bg-srf2 px-3 py-2 text-sm outline-none focus:border-accent/60";
 
 export default function BoardMenu({ board, onClose }: { board: BoardFullT; onClose: () => void }) {
+  useEscape(onClose);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState(board.name);
