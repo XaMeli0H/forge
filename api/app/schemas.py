@@ -515,3 +515,14 @@ class CardOut(BaseModel):
     attachment_count: int
     created_at: datetime
     updated_at: datetime
+
+
+class LabelIn(BaseModel):
+    name: str
+    color: str = ""
+
+
+class LabelPatch(BaseModel):
+    name: str | None = None
+    color: str | None = None
+    sort_order: int | None = None

@@ -197,3 +197,30 @@ async def unfinish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -
 async def _column_ids(s: AsyncSession, column_id: uuid.UUID) -> list[uuid.UUID]:
     return list(await s.scalars(
         select(Card.id).where(Card.column_id == column_id, Card.archived_at.is_(None))))
+
+
+@router.post("/cards/{card_id}/labels/{label_id}", response_model=CardOut)
+async def attach_label(
+    card_id: uuid.UUID, label_id: uuid.UUID, s: AsyncSession = Depends(get_session)
+) -> dict:
+    c = await _get_card(s, card_id)
+    if not await s.get(Label, label_id):
+        raise HTTPException(404, "метка не найдена")
+    # Повторный тап по метке на телефоне — обычное дело, поэтому идемпотентно.
+    existing = await s.get(CardLabel, {"card_id": c.id, "label_id": label_id})
+    if existing is None:
+        s.add(CardLabel(card_id=c.id, label_id=label_id))
+        await s.commit()
+    return await _card_out(s, c)
+
+
+@router.delete("/cards/{card_id}/labels/{label_id}", response_model=CardOut)
+async def detach_label(
+    card_id: uuid.UUID, label_id: uuid.UUID, s: AsyncSession = Depends(get_session)
+) -> dict:
+    c = await _get_card(s, card_id)
+    link = await s.get(CardLabel, {"card_id": c.id, "label_id": label_id})
+    if link is not None:
+        await s.delete(link)
+        await s.commit()
+    return await _card_out(s, c)
