@@ -81,6 +81,13 @@ export default function CardModal({ cardId, boardKey, onClose }: {
     mutationFn: () => api.del(`/cards/${cardId}`),
     onSuccess: () => { refreshBoard(); onClose(); }, onError: fail,
   });
+  // Ход дня (§4.2) привязывается к цели, поэтому кнопка есть только у
+  // карточек с доски, у которой цель задана.
+  const asMove = useMutation({
+    mutationFn: () => api.post("/moves", { card_id: cardId }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["move-today"] }); onClose(); },
+    onError: fail,
+  });
 
   const data = card.data;
   const columns = (qc.getQueryData<BoardFullT>(boardKey) ?? board.data)?.columns ?? [];
@@ -161,6 +168,10 @@ export default function CardModal({ cardId, boardKey, onClose }: {
                   disabled={toggleDone.isPending} onClick={() => toggleDone.mutate()}>
                   {data.done ? "Вернуть в работу" : "Сделано"}
                 </button>
+                {data.goal_id && !data.done && (
+                  <button className="rounded-lg border border-line px-3 py-2 text-sm text-dim"
+                    disabled={asMove.isPending} onClick={() => asMove.mutate()}>Ход дня</button>
+                )}
                 <button className="rounded-lg border border-line px-3 py-2 text-sm text-dim"
                   disabled={archive.isPending} onClick={() => archive.mutate()}>В архив</button>
                 <button className="rounded-lg border border-neg/40 px-3 py-2 text-sm text-neg"

@@ -6,8 +6,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import daytime
+from app.card_ops import column_card_ids, done_column, move_card
 from app.db import get_session
-from app.models import Goal, Move
+from app.models import Board, BoardColumn, Card, Goal, Move
 from app.schemas import MoveIn
 
 router = APIRouter(prefix="/moves", tags=["moves"])
@@ -17,7 +18,8 @@ def _out(m: Move, g: Goal) -> dict:
     return {"id": str(m.id), "date": m.date.isoformat(), "goal_id": str(g.id),
             "goal_title": g.title, "goal_week_target": g.week_target,
             "goal_year_vision": g.year_vision, "title": m.title, "done": m.done,
-            "done_at": m.done_at.isoformat() if m.done_at else None}
+            "done_at": m.done_at.isoformat() if m.done_at else None,
+            "card_id": str(m.card_id) if m.card_id else None}
 
 
 async def _with_goal(s: AsyncSession, m: Move) -> dict:
@@ -32,12 +34,34 @@ async def move_today(s: AsyncSession = Depends(get_session)) -> dict | None:
     return await _with_goal(s, m) if m else None
 
 
+async def _from_card(s: AsyncSession, card_id: uuid.UUID) -> tuple[Goal, str, Card]:
+    """Цель и заголовок хода, взятые у карточки доски."""
+    card = await s.get(Card, card_id)
+    if not card:
+        raise HTTPException(404, "карточка не найдена")
+    if card.column_id is None:
+        raise HTTPException(400, "подзадача не может быть ходом дня")
+    column = await s.get(BoardColumn, card.column_id)
+    board = await s.get(Board, column.board_id)
+    # §4.2 требует показывать цепочку «ход → цель недели → цель года».
+    # У карточки с доски без цели такой цепочки нет.
+    if board.goal_id is None:
+        raise HTTPException(400, "у доски этой карточки нет цели — ход дня привязывается к цели")
+    return await s.get(Goal, board.goal_id), card.title, card
+
+
 @router.post("", status_code=201)
 async def create_move(body: MoveIn, s: AsyncSession = Depends(get_session)) -> dict:
-    g = await s.get(Goal, body.goal_id)
-    if not g:
-        raise HTTPException(404, "цель не найдена")
-    title = body.title.strip()
+    card = None
+    if body.card_id is not None:
+        g, title, card = await _from_card(s, body.card_id)
+    elif body.goal_id is not None:
+        g = await s.get(Goal, body.goal_id)
+        if not g:
+            raise HTTPException(404, "цель не найдена")
+        title = body.title.strip()
+    else:
+        raise HTTPException(400, "укажи карточку или цель")
     if not title:
         raise HTTPException(400, "название хода не может быть пустым")
     today = daytime.today()
@@ -47,7 +71,8 @@ async def create_move(body: MoveIn, s: AsyncSession = Depends(get_session)) -> d
     # уникальный индекс уровня БД (uq_move_date) и ловится как IntegrityError.
     if await s.scalar(select(Move).where(Move.date == today)):
         raise HTTPException(409, "ход дня уже выбран")
-    m = Move(date=today, goal_id=g.id, title=title)
+    m = Move(date=today, goal_id=g.id, title=title,
+             card_id=card.id if card else None)
     s.add(m)
     try:
         await s.commit()
@@ -71,6 +96,15 @@ async def finish_move(move_id: uuid.UUID, s: AsyncSession = Depends(get_session)
     # Ход по цели — это и есть движение: сбрасывает флаг «без движения 3 недели».
     g.last_progress_at = m.done_at
     await s.commit()
+    # Ход, выбранный из карточки, закрывает и саму карточку — иначе она
+    # осталась бы висеть в работе при закрытом дне.
+    if m.card_id is not None:
+        card = await s.get(Card, m.card_id)
+        if card is not None and card.column_id is not None:
+            column = await s.get(BoardColumn, card.column_id)
+            target = await done_column(s, column.board_id)
+            if target is not None and target.id != card.column_id:
+                await move_card(s, card, target, len(await column_card_ids(s, target.id)))
     return _out(m, g)
 
 

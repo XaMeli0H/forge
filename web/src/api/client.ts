@@ -43,6 +43,8 @@ export type MoveT = {
   id: string; date: string; goal_id: string; goal_title: string;
   goal_week_target: string; goal_year_vision: string;
   title: string; done: boolean; done_at: string | null;
+  // Ход, выбранный из карточки доски: «Сделано» на Пульте закроет и её.
+  card_id: string | null;
 };
 export type ObligationT = { id: string; title: string; taken_at: string; released_at: string | null };
 export type ObligationsT = {

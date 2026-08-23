@@ -313,8 +313,11 @@ class InvestmentOut(BaseModel):
 
 
 class MoveIn(BaseModel):
-    goal_id: uuid.UUID
-    title: str = Field(min_length=1)
+    """Ход дня заводится либо из карточки доски (card_id — заголовок и цель
+    берутся оттуда), либо руками по цели (goal_id + title)."""
+    card_id: uuid.UUID | None = None
+    goal_id: uuid.UUID | None = None
+    title: str = ""
 
 
 class ObligationIn(BaseModel):

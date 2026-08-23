@@ -214,6 +214,11 @@ class Move(Base):
     title: Mapped[str] = mapped_column(Text)
     done: Mapped[bool] = mapped_column(default=False, server_default="false")
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Ход может быть выбран из карточки доски. SET NULL, а не CASCADE: ход —
+    # запись о прожитом дне, и удаление карточки не должно стирать факт, что
+    # день был закрыт.
+    card_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("cards.id", ondelete="SET NULL"), nullable=True)
 
 
 class Obligation(Base):
