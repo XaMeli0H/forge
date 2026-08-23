@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api, type BoardT, type GoalT } from "../../api/client";
 import { AppIcon } from "../AppIcon";
+import GoalModal from "../GoalModal";
 import { errText } from "../../lib/errText";
 import { useEscape } from "../../lib/useEscape";
 import { boardPath, goalPath } from "../../lib/nav";
@@ -36,6 +37,7 @@ export default function BoardPicker({ currentId, onClose }: {
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api.get<BoardT[]>("/boards") });
   const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.get<GoalT[]>("/goals") });
   const [adding, setAdding] = useState(false);
+  const [newGoal, setNewGoal] = useState(false);
   const [name, setName] = useState("");
   const [goalId, setGoalId] = useState("");
   const [err, setErr] = useState("");
@@ -115,13 +117,29 @@ export default function BoardPicker({ currentId, onClose }: {
               </div>
             </div>
           ) : (
-            <button onClick={() => setAdding(true)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm text-accent">
-              <AppIcon name="plus" className="size-4" /> Новая доска
-            </button>
+            <>
+              {/* Цель заводится отсюда же, а не только из вида «Цели»: лист
+                  выглядит как переключатель досок, и найти в нём создание цели
+                  никто не догадывался — вместо цели заводили карточку. */}
+              <button onClick={() => setNewGoal(true)}
+                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm text-accent">
+                <AppIcon name="target" className="size-4" /> Новая цель
+              </button>
+              <button onClick={() => setAdding(true)}
+                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm text-accent">
+                <AppIcon name="plus" className="size-4" /> Новая доска
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      {newGoal && (
+        <GoalModal goal={null} onClose={() => {
+          setNewGoal(false);
+          qc.invalidateQueries({ queryKey: ["goals"] });
+        }} />
+      )}
     </div>
   );
 }
