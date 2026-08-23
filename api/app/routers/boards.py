@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import daytime
 from app.board_order import move_within
 from app.board_view import board_out, column_outs, live_columns
-from app.card_ops import card_ids_of_board, card_ids_of_column, purge_attachments
+from app.card_ops import (
+    DEFAULT_COLUMNS, card_ids_of_board, card_ids_of_column, purge_attachments,
+)
 from app.db import get_session
 from app.models import Board, BoardColumn, Goal
 from app.schemas import (
@@ -15,10 +17,6 @@ from app.schemas import (
 )
 
 router = APIRouter(tags=["boards"])
-
-# Новая доска приезжает с колонками: пустая доска бесполезна, и первое, что
-# пришлось бы сделать руками, — завести ровно эти три.
-DEFAULT_COLUMNS = (("Надо", False), ("В работе", False), ("Готово", True))
 
 
 async def _get_board(s: AsyncSession, board_id: uuid.UUID) -> Board:

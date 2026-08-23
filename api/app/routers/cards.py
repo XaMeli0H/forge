@@ -7,15 +7,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import card_events, daytime
-from app.board_view import column_outs, search_cards
+from app.board_view import card_out, column_outs, owning_column, search_cards
 from app.card_ops import (
     card_ids_of_card, done_column, first_open_column, move_card, next_sort_order,
     purge_attachments, spawn_repeat,
 )
 from app.db import get_session
-from app.models import (
-    Board, BoardColumn, Card, CardAttachment, CardComment, CardEvent, CardLabel, Goal, Label,
-)
+from app.models import BoardColumn, Card, CardComment, CardEvent, CardLabel, Label
 from app.schemas import (
     CardActivityOut, CardIn, CardMoveIn, CardOut, CardPatch, CardSearchOut, ColumnOut,
     CommentIn, CommentOut, CommentPatch,
@@ -53,45 +51,6 @@ def _check_priority(value: str) -> str:
     return value
 
 
-async def _owning_column(s: AsyncSession, card: Card) -> BoardColumn | None:
-    """Колонка карточки; для подзадачи — колонка её родителя."""
-    if card.column_id is not None:
-        return await s.get(BoardColumn, card.column_id)
-    parent = await s.get(Card, card.parent_card_id)
-    return await s.get(BoardColumn, parent.column_id) if parent and parent.column_id else None
-
-
-async def _card_out(s: AsyncSession, card: Card) -> dict:
-    col = await _owning_column(s, card)
-    board = await s.get(Board, col.board_id) if col else None
-    goal = await s.get(Goal, board.goal_id) if board and board.goal_id else None
-    labels = list(await s.scalars(
-        select(Label).join(CardLabel, CardLabel.label_id == Label.id)
-        .where(CardLabel.card_id == card.id).order_by(Label.sort_order, Label.name)))
-    subtasks = list(await s.scalars(
-        select(Card).where(Card.parent_card_id == card.id, Card.archived_at.is_(None))
-        .order_by(Card.sort_order, Card.created_at)))
-    comments = await s.scalar(
-        select(func.count()).select_from(CardComment).where(CardComment.card_id == card.id))
-    attachments = await s.scalar(
-        select(func.count()).select_from(CardAttachment).where(CardAttachment.card_id == card.id))
-    return {
-        "id": card.id, "column_id": card.column_id, "parent_card_id": card.parent_card_id,
-        "board_id": board.id if board else None,
-        "board_name": board.name if board else None,
-        "goal_id": goal.id if goal else None,
-        "goal_title": goal.title if goal else None,
-        "title": card.title, "description": card.description, "priority": card.priority,
-        "start_date": card.start_date, "due_date": card.due_date,
-        "done": card.done, "done_at": card.done_at, "sort_order": card.sort_order,
-        "repeat_rule": card.repeat_rule, "repeat_until": card.repeat_until,
-        "archived": card.archived_at is not None,
-        "labels": labels, "subtasks": subtasks,
-        "comment_count": int(comments or 0), "attachment_count": int(attachments or 0),
-        "created_at": card.created_at, "updated_at": card.updated_at,
-    }
-
-
 @router.post("/cards", response_model=CardOut, status_code=201)
 async def create_card(body: CardIn, s: AsyncSession = Depends(get_session)) -> dict:
     if (body.column_id is None) == (body.parent_card_id is None):
@@ -127,7 +86,7 @@ async def create_card(body: CardIn, s: AsyncSession = Depends(get_session)) -> d
                           column=col.name if body.column_id is not None else None)
     await s.commit()
     await s.refresh(c)
-    return await _card_out(s, c)
+    return await card_out(s, c)
 
 
 @router.get("/cards", response_model=list[CardSearchOut])
@@ -153,7 +112,7 @@ async def find_cards(
 
 @router.get("/cards/{card_id}", response_model=CardOut)
 async def get_card(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> dict:
-    return await _card_out(s, await _get_card(s, card_id))
+    return await card_out(s, await _get_card(s, card_id))
 
 
 @router.patch("/cards/{card_id}", response_model=CardOut)
@@ -196,7 +155,7 @@ async def patch_card(
         c.archived_at = daytime.now() if body.archived else None
     await s.commit()
     await s.refresh(c)
-    return await _card_out(s, c)
+    return await card_out(s, c)
 
 
 @router.delete("/cards/{card_id}", status_code=204)
@@ -222,7 +181,7 @@ async def move(
 @router.post("/cards/{card_id}/done", response_model=CardOut)
 async def finish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> dict:
     c = await _get_card(s, card_id)
-    col = await _owning_column(s, c)
+    col = await owning_column(s, c)
     target = await done_column(s, col.board_id) if col and c.column_id is not None else None
     if target is not None and target.id != c.column_id:
         # Переносим, а не ставим галочку рядом: источник правды про
@@ -240,13 +199,13 @@ async def finish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> 
             await spawn_repeat(s, c, col)
         await s.commit()
     await s.refresh(c)
-    return await _card_out(s, c)
+    return await card_out(s, c)
 
 
 @router.post("/cards/{card_id}/undone", response_model=CardOut)
 async def unfinish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> dict:
     c = await _get_card(s, card_id)
-    col = await _owning_column(s, c)
+    col = await owning_column(s, c)
     target = await first_open_column(s, col.board_id) if col and c.column_id is not None else None
     if target is not None and col is not None and col.is_done and target.id != c.column_id:
         await move_card(s, c, target, len(await _column_ids(s, target.id)))
@@ -255,7 +214,7 @@ async def unfinish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -
         await card_events.log(s, c.id, card_events.UNDONE)
         await s.commit()
     await s.refresh(c)
-    return await _card_out(s, c)
+    return await card_out(s, c)
 
 
 async def _column_ids(s: AsyncSession, column_id: uuid.UUID) -> list[uuid.UUID]:
@@ -277,7 +236,7 @@ async def attach_label(
         s.add(CardLabel(card_id=c.id, label_id=label_id))
         await card_events.log(s, c.id, card_events.LABEL_ADDED, label=label.name)
         await s.commit()
-    return await _card_out(s, c)
+    return await card_out(s, c)
 
 
 @router.delete("/cards/{card_id}/labels/{label_id}", response_model=CardOut)
@@ -292,7 +251,7 @@ async def detach_label(
         await card_events.log(s, c.id, card_events.LABEL_REMOVED,
                               label=label.name if label else "")
         await s.commit()
-    return await _card_out(s, c)
+    return await card_out(s, c)
 
 
 @router.get("/cards/{card_id}/activity", response_model=CardActivityOut)

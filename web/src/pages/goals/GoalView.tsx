@@ -6,6 +6,7 @@ import Celebration from "../../components/Celebration";
 import GoalModal from "../../components/GoalModal";
 import ChecklistItem from "../../components/goal/ChecklistItem";
 import ChecklistWizard from "../../components/goal/ChecklistWizard";
+import GoalTasks from "../../components/goal/GoalTasks";
 import { GROUP_TITLES, checklistGroups } from "../../lib/goalChecklist";
 import { boardPath } from "../../lib/nav";
 import { errText } from "../../lib/errText";
@@ -107,7 +108,11 @@ export default function GoalView() {
         ))}
       </div>
 
-      {(boards.data ?? []).length > 0 && (
+      <GoalTasks goalId={g.id} />
+
+      {/* Доски показываем, только когда их больше одной: одна доска — деталь,
+          о которой думать незачем, задачи и так на этом экране. */}
+      {(boards.data ?? []).length > 1 && (
         <div className="mt-4">
           <h3 className="mb-1.5 text-[11px] uppercase tracking-wide text-dim">Доски</h3>
           <div className="flex flex-col gap-1.5">

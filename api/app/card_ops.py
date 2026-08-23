@@ -12,8 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import card_events, daytime, storage
 from app.board_order import move_across, move_within
-from app.models import BoardColumn, Card, CardAttachment, CardLabel
+from app.models import Board, BoardColumn, Card, CardAttachment, CardLabel
 from app.recurrence import next_due
+
+# Новая доска приезжает с колонками: пустая доска бесполезна, и первое, что
+# пришлось бы сделать руками, — завести ровно эти три.
+DEFAULT_COLUMNS = (("Надо", False), ("В работе", False), ("Готово", True))
 
 
 async def column_card_ids(s: AsyncSession, column_id: uuid.UUID) -> list[uuid.UUID]:
@@ -174,3 +178,60 @@ async def purge_attachments(s: AsyncSession, card_ids: list[uuid.UUID]) -> None:
     for key in await s.scalars(
             select(CardAttachment.storage_key).where(CardAttachment.card_id.in_(card_ids))):
         storage.remove(key)
+
+
+async def _goal_board(s: AsyncSession, goal) -> Board:
+    """Живая доска цели; нет ни одной — заводим с именем цели.
+
+    Доска — способ посмотреть на задачи, а не то, о чём надо думать при
+    добавлении. Поэтому её появление берём на себя, а не заставляем человека
+    сначала догадаться завести доску, а потом искать в ней «+ Карточка».
+    """
+    board = await s.scalar(
+        select(Board).where(Board.goal_id == goal.id, Board.archived_at.is_(None))
+        .order_by(Board.sort_order, Board.created_at))
+    if board is not None:
+        return board
+    top = await s.scalar(select(func.max(Board.sort_order)))
+    board = Board(goal_id=goal.id, name=goal.title,
+                  sort_order=0 if top is None else int(top) + 1)
+    s.add(board)
+    await s.flush()
+    for i, (name, is_done) in enumerate(DEFAULT_COLUMNS):
+        s.add(BoardColumn(board_id=board.id, name=name, sort_order=i, is_done=is_done))
+    await s.flush()
+    return board
+
+
+async def _working_column(s: AsyncSession, board: Board) -> BoardColumn:
+    """Первая рабочая колонка доски.
+
+    Колонок может не остаться вовсе или остаться только «Готово» — новая
+    задача не должна рождаться выполненной, поэтому в таком случае заводим
+    рабочую колонку.
+    """
+    column = await s.scalar(
+        select(BoardColumn)
+        .where(BoardColumn.board_id == board.id, BoardColumn.archived_at.is_(None),
+               BoardColumn.is_done.is_(False))
+        .order_by(BoardColumn.sort_order))
+    if column is not None:
+        return column
+    column = BoardColumn(board_id=board.id, name=DEFAULT_COLUMNS[0][0], sort_order=0)
+    s.add(column)
+    await s.flush()
+    return column
+
+
+async def create_goal_task(s: AsyncSession, goal, title: str) -> Card:
+    """Завести задачу прямо в цели. Доска и колонка подбираются сами."""
+    board = await _goal_board(s, goal)
+    column = await _working_column(s, board)
+    card = Card(column_id=column.id, title=title,
+                sort_order=await next_sort_order(s, column_id=column.id))
+    s.add(card)
+    await s.flush()
+    await card_events.log(s, card.id, card_events.CREATED, column=column.name)
+    await s.commit()
+    await s.refresh(card)
+    return card

@@ -193,3 +193,42 @@ async def search_cards(
             "archived": card.archived_at is not None,
         })
     return out
+
+
+async def owning_column(s: AsyncSession, card: Card) -> BoardColumn | None:
+    """Колонка карточки; для подзадачи — колонка её родителя."""
+    if card.column_id is not None:
+        return await s.get(BoardColumn, card.column_id)
+    parent = await s.get(Card, card.parent_card_id)
+    return await s.get(BoardColumn, parent.column_id) if parent and parent.column_id else None
+
+
+async def card_out(s: AsyncSession, card: Card) -> dict:
+    col = await owning_column(s, card)
+    board = await s.get(Board, col.board_id) if col else None
+    goal = await s.get(Goal, board.goal_id) if board and board.goal_id else None
+    labels = list(await s.scalars(
+        select(Label).join(CardLabel, CardLabel.label_id == Label.id)
+        .where(CardLabel.card_id == card.id).order_by(Label.sort_order, Label.name)))
+    subtasks = list(await s.scalars(
+        select(Card).where(Card.parent_card_id == card.id, Card.archived_at.is_(None))
+        .order_by(Card.sort_order, Card.created_at)))
+    comments = await s.scalar(
+        select(func.count()).select_from(CardComment).where(CardComment.card_id == card.id))
+    attachments = await s.scalar(
+        select(func.count()).select_from(CardAttachment).where(CardAttachment.card_id == card.id))
+    return {
+        "id": card.id, "column_id": card.column_id, "parent_card_id": card.parent_card_id,
+        "board_id": board.id if board else None,
+        "board_name": board.name if board else None,
+        "goal_id": goal.id if goal else None,
+        "goal_title": goal.title if goal else None,
+        "title": card.title, "description": card.description, "priority": card.priority,
+        "start_date": card.start_date, "due_date": card.due_date,
+        "done": card.done, "done_at": card.done_at, "sort_order": card.sort_order,
+        "repeat_rule": card.repeat_rule, "repeat_until": card.repeat_until,
+        "archived": card.archived_at is not None,
+        "labels": labels, "subtasks": subtasks,
+        "comment_count": int(comments or 0), "attachment_count": int(attachments or 0),
+        "created_at": card.created_at, "updated_at": card.updated_at,
+    }

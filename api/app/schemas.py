@@ -592,3 +592,7 @@ class AttachmentOut(BaseModel):
     mime: str
     size_bytes: int
     created_at: datetime
+
+
+class GoalTaskIn(BaseModel):
+    title: str
