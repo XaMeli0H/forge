@@ -38,6 +38,12 @@ export function boardPath(boardId: string, view: string = ""): string {
   return `/goals/b/${boardId}${view}`;
 }
 
+// Экран цели. Отдельный маршрут, а не модалка: семнадцать пунктов проработки
+// с абзацем текста каждый во всплывающее окно не помещаются по-человечески.
+export function goalPath(goalId: string): string {
+  return `/goals/g/${goalId}`;
+}
+
 // Старые адреса финансовых экранов — приложение стоит на телефонах как PWA
 // с закладками на них, поэтому редиректим, а не удаляем.
 export const LEGACY_REDIRECTS: Record<string, string> = {

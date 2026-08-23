@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { api, type MoveT, type ObligationsT, type VisitT } from "../api/client";
+import { api, type GoalT, type MoveT, type ObligationsT, type VisitT } from "../api/client";
 import MetricCard from "../components/MetricCard";
 import MoveCard from "../components/MoveCard";
+import GoalReviews from "../components/GoalReviews";
+import PinnedGoals from "../components/PinnedGoals";
 import { scoreLine, type MetricT } from "../lib/metrics";
 
 export default function Pult() {
@@ -24,6 +26,9 @@ export default function Pult() {
   const metrics = useQuery({ queryKey: ["metrics"], queryFn: () => api.get<MetricT[]>("/metrics") });
   const move = useQuery({ queryKey: ["move-today"], queryFn: () => api.get<MoveT | null>("/moves/today") });
   const obligations = useQuery({ queryKey: ["obligations"], queryFn: () => api.get<ObligationsT>("/obligations") });
+  // Один запрос вместо двух отдельных ручек: список целей короткий, а
+  // закреплённые и наступившие сверки — это фильтр по нему, не выборка.
+  const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.get<GoalT[]>("/goals") });
   const score = scoreLine(metrics.data ?? []);
 
   return (
@@ -38,9 +43,14 @@ export default function Pult() {
 
       <MoveCard move={move.data ?? null} streak={visit.data?.streak_days ?? 0} />
 
+      {/* Сверки сразу после хода дня: это тоже «что сделать сегодня». */}
+      <GoalReviews goals={goals.data ?? []} />
+
       <div className="mt-3 flex flex-col gap-2 md:max-w-xl">
         {(metrics.data ?? []).map(m => <MetricCard key={m.id} m={m} />)}
       </div>
+
+      <PinnedGoals goals={goals.data ?? []} />
 
       <Link to="/obligations" className={`mt-3 block w-full rounded-xl border px-4 py-3 text-left md:max-w-xl hover:border-accent/40 ${
         obligations.data?.over_limit ? "border-neg/50" : "border-line"} bg-srf`}>

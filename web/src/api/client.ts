@@ -23,6 +23,7 @@ export type Investment = {
   value_minor: number; price_source: string; last_priced_at: string | null;
   alert_price_minor: number | null; is_active: boolean; note: string;
 };
+export type ChecklistItemT = { key: string; done: boolean; note: string };
 export type GoalT = {
   id: string; title: string; target_minor: number | null; currency: string;
   due_date: string | null; pocket_id: string | null; pocket_name: string | null;
@@ -34,6 +35,11 @@ export type GoalT = {
   // тумблеры; out_of_filter выше остаётся агрегатом для карточки.
   filter_has_score: boolean; filter_long_horizon: boolean; filter_matches_values: boolean;
   filter_uses_top_talents: boolean; filter_override_conscious: boolean;
+  // Проработка цели по 17 пунктам. Прогресс приходит с сервера: авто-условия
+  // смотрят в поля цели, и клиент их даже не знает.
+  start_date: string | null; pinned: boolean;
+  review_rule: string | null; review_next_on: string | null; review_due: boolean;
+  checklist_done: number; checklist_total: number; checklist: ChecklistItemT[];
 };
 export type NoteT = {
   id: string; title: string; body: string; created_at: string; updated_at: string;

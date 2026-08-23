@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   PRIMARY_TABS, MORE_ITEMS, FINANCE_TABS, LEGACY_REDIRECTS, BOARD_VIEWS,
-  boardPath, isMoreActive, isTabActive,
+  boardPath, goalPath, isMoreActive, isTabActive,
 } from "./nav";
 
 describe("nav model", () => {
@@ -44,9 +44,14 @@ describe("nav model", () => {
   });
 
   it("вкладка «Цели» остаётся активной на доске и её видах", () => {
-    for (const p of ["/goals", "/goals/goals", "/goals/all", "/goals/b/abc", "/goals/b/abc/list"]) {
+    for (const p of ["/goals", "/goals/goals", "/goals/all", "/goals/b/abc",
+                     "/goals/b/abc/list", "/goals/g/abc"]) {
       expect(isTabActive("/goals", p)).toBe(true);
     }
+  });
+
+  it("goalPath собирает адрес экрана цели", () => {
+    expect(goalPath("abc")).toBe("/goals/g/abc");
   });
 
   it("isTabActive держит вкладку «Финансы» активной на вложенных экранах", () => {

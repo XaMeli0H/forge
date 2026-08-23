@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api, type GoalT } from "../../api/client";
 import { formatMinor } from "../../lib/money";
 import GoalModal from "../../components/GoalModal";
+import { goalPath } from "../../lib/nav";
 
 function plural(n: number): string {
   const t = n % 100;
@@ -20,11 +22,13 @@ function dueText(days: number | null): string {
   return `через ${days} ${plural(days)}`;
 }
 
-function GoalCard({ g, onClick }: { g: GoalT; onClick: () => void }) {
+function GoalCard({ g }: { g: GoalT }) {
   const overdue = g.status !== "done" && g.days_left !== null && g.days_left < 0;
   const statusText = <span className={overdue ? "text-neg" : ""}>{g.status === "done" ? "выполнена" : dueText(g.days_left)}</span>;
+  // Тап ведёт на экран цели, а не в форму: там проработка по 17 пунктам, а
+  // форма осталась «Настройками» уже оттуда.
   return (
-    <button onClick={onClick} className={`flex w-full flex-col rounded-xl border bg-srf px-4 py-3 text-left hover:border-accent/40 ${overdue ? "border-neg/50" : "border-line"} ${g.status === "done" ? "opacity-50" : ""}`}>
+    <Link to={goalPath(g.id)} className={`flex w-full flex-col rounded-xl border bg-srf px-4 py-3 text-left hover:border-accent/40 ${overdue ? "border-neg/50" : "border-line"} ${g.status === "done" ? "opacity-50" : ""}`}>
       <span className="flex justify-between gap-2 text-sm">
         <span className="flex items-center gap-1.5 font-medium">
           {g.title}
@@ -63,13 +67,16 @@ function GoalCard({ g, onClick }: { g: GoalT; onClick: () => void }) {
       )}
       {g.pocket_name && <span className="mt-0.5 text-xs text-dim">копилка {g.pocket_name}</span>}
       {g.stale && <span className="mt-0.5 text-xs text-neg">Цель без движения 3 недели — она ещё та?</span>}
-    </button>
+      <span className="mt-1 text-xs text-dim">
+        проработана {g.checklist_done} из {g.checklist_total}
+      </span>
+    </Link>
   );
 }
 
 export default function Goals() {
   const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.get<GoalT[]>("/goals") });
-  const [modal, setModal] = useState<GoalT | null | "new">(null);
+  const [modal, setModal] = useState<"new" | null>(null);
   const items = goals.data ?? [];
   return (
     <div>
@@ -77,10 +84,10 @@ export default function Goals() {
         <button onClick={() => setModal("new")} className="rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent">+ Цель</button>
       </div>
       <div className="flex flex-col gap-2 md:max-w-xl">
-        {items.map(g => <GoalCard key={g.id} g={g} onClick={() => setModal(g)} />)}
+        {items.map(g => <GoalCard key={g.id} g={g} />)}
         {items.length === 0 && <p className="text-sm text-dim">пусто</p>}
       </div>
-      {modal && <GoalModal goal={modal === "new" ? null : modal} onClose={() => setModal(null)} />}
+      {modal && <GoalModal goal={null} onClose={() => setModal(null)} />}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import Overview from "./pages/Overview";
 import GoalsSection from "./pages/goals/GoalsSection";
 import GoalsIndex from "./pages/goals/GoalsIndex";
 import GoalsView from "./pages/goals/GoalsView";
+import GoalView from "./pages/goals/GoalView";
 import BoardView from "./pages/goals/BoardView";
 import ListView from "./pages/goals/ListView";
 import CalendarView from "./pages/goals/CalendarView";
@@ -47,6 +48,7 @@ export default function App() {
           <Route index element={<GoalsIndex />} />
           <Route path="goals" element={<GoalsView />} />
           <Route path="all" element={<AllTasksView />} />
+          <Route path="g/:goalId" element={<GoalView />} />
           <Route path="b/:boardId" element={<BoardView />} />
           <Route path="b/:boardId/list" element={<ListView />} />
           <Route path="b/:boardId/calendar" element={<CalendarView />} />
