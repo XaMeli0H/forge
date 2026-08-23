@@ -10,7 +10,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import daytime
+from app import card_events, daytime
 from app.board_order import move_across, move_within
 from app.models import BoardColumn, Card
 
@@ -80,10 +80,16 @@ async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
         await _renumber(s, src_ids)
         await _renumber(s, dst_ids)
         affected = [src, to_column]
+        # Перестановку внутри колонки не пишем: журнал забился бы шумом от
+        # каждого подтягивания карточки вверх.
+        await card_events.log(s, card.id, card_events.MOVED,
+                              **{"from": src.name, "to": to_column.name})
 
     if src.is_done != to_column.is_done:
         card.done = to_column.is_done
         card.done_at = daytime.now() if to_column.is_done else None
+        await card_events.log(
+            s, card.id, card_events.DONE if to_column.is_done else card_events.UNDONE)
 
     await s.commit()
     return affected

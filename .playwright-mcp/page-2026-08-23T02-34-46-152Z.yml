@@ -1,0 +1,19 @@
+- generic [ref=f5e3]:
+  - main [ref=f5e4]:
+    - generic [ref=f5e5]:
+      - button "Цели ▾" [ref=f5e7]:
+        - generic [ref=f5e8]: Цели
+        - generic [ref=f5e9]: ▾
+      - generic [ref=f5e11]:
+        - button "+ Цель" [ref=f5e13]
+        - paragraph [ref=f5e15]: пусто
+  - navigation [ref=f5e16]:
+    - generic [ref=f5e17]:
+      - link "Пульт" [ref=f5e18] [cursor=pointer]:
+        - /url: /
+      - link "Финансы" [ref=f5e22] [cursor=pointer]:
+        - /url: /finance
+      - link "Цели" [ref=f5e28] [cursor=pointer]:
+        - /url: /goals
+      - link "Настройки" [ref=f5e34] [cursor=pointer]:
+        - /url: /settings

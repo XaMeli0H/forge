@@ -515,3 +515,35 @@ class CardSearchOut(CardBriefOut):
     column_name: str
     done: bool
     archived: bool
+
+
+class CommentIn(BaseModel):
+    body: str
+
+
+class CommentPatch(BaseModel):
+    body: str
+
+
+class CommentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    card_id: uuid.UUID
+    body: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CardEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    kind: str
+    payload: dict
+    created_at: datetime
+
+
+class CardActivityOut(BaseModel):
+    """Комментарии от старых к новым (их читают как переписку), события —
+    от новых к старым (там интересно последнее)."""
+    comments: list[CommentOut]
+    events: list[CardEventOut]

@@ -101,6 +101,13 @@ export type CardSearchT = CardBriefT & {
   goal_id: string | null; goal_title: string | null;
   column_name: string; archived: boolean;
 };
+export type CommentT = {
+  id: string; card_id: string; body: string; created_at: string; updated_at: string;
+};
+export type CardEventT = {
+  id: string; kind: string; payload: Record<string, string | null>; created_at: string;
+};
+export type CardActivityT = { comments: CommentT[]; events: CardEventT[] };
 export type SubtaskT = {
   id: string; title: string; done: boolean; due_date: string | null;
   priority: string; sort_order: number;

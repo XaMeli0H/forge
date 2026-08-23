@@ -1,0 +1,56 @@
+- generic [ref=e13]:
+  - main [ref=e14]:
+    - generic [ref=e15]:
+      - generic [ref=e16]:
+        - generic [ref=e17]: "Зелёных метрик: 2 из 4"
+        - generic [ref=e18]: "· Стрик: 2 дней (рекорд 3)"
+      - generic [ref=e19]:
+        - generic [ref=e20]: Ход дня ещё не выбран
+        - generic [ref=e21]:
+          - combobox [ref=e22]:
+            - option "— выбери цель —" [selected]
+          - textbox "Один ход на сегодня" [ref=e23]
+          - button "Выбрать ход дня" [disabled] [ref=e24]
+      - generic [ref=e25]:
+        - generic [ref=e26]:
+          - generic [ref=e27]:
+            - generic [ref=e28]: Расходы месяца
+            - generic [ref=e29]: догоняешь
+          - generic [ref=e30]:
+            - generic [ref=e31]: ты 937.66 €
+            - generic [ref=e32]: соперник 874.17 € (прошлый месяц)
+        - generic [ref=e36]:
+          - generic [ref=e37]:
+            - generic [ref=e38]: Норма сбережений
+            - generic [ref=e39]: впереди
+          - generic [ref=e40]:
+            - generic [ref=e41]: ты 46.94 %
+            - generic [ref=e42]: соперник 20.00 % (таргет 20%)
+        - generic [ref=e46]:
+          - generic [ref=e47]:
+            - generic [ref=e48]: Долги
+            - generic [ref=e49]: впереди
+          - generic [ref=e50]:
+            - generic [ref=e51]: ты 0.00 €
+            - generic [ref=e52]: соперник 0.00 € (ноль)
+        - generic [ref=e56]:
+          - generic [ref=e57]:
+            - generic [ref=e58]: Портфель
+            - generic [ref=e59]: —
+          - generic [ref=e60]:
+            - generic [ref=e61]: ты —
+            - generic [ref=e62]: соперник 8.00 % (бенчмарк 8%)
+      - link "Обязательства0 / 5" [ref=e65] [cursor=pointer]:
+        - /url: /obligations
+        - text: Обязательства
+        - generic [ref=e66]: 0 / 5
+  - navigation [ref=e67]:
+    - generic [ref=e68]:
+      - link "Пульт" [ref=e69] [cursor=pointer]:
+        - /url: /
+      - link "Финансы" [ref=e73] [cursor=pointer]:
+        - /url: /finance
+      - link "Цели" [ref=e79] [cursor=pointer]:
+        - /url: /goals
+      - link "Настройки" [ref=e85] [cursor=pointer]:
+        - /url: /settings

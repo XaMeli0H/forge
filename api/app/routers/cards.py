@@ -6,14 +6,17 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import daytime
+from app import card_events, daytime
 from app.board_view import column_outs, search_cards
 from app.card_ops import done_column, first_open_column, move_card, next_sort_order
 from app.db import get_session
 from app.models import (
-    Board, BoardColumn, Card, CardAttachment, CardComment, CardLabel, Goal, Label,
+    Board, BoardColumn, Card, CardAttachment, CardComment, CardEvent, CardLabel, Goal, Label,
 )
-from app.schemas import CardIn, CardMoveIn, CardOut, CardPatch, CardSearchOut, ColumnOut
+from app.schemas import (
+    CardActivityOut, CardIn, CardMoveIn, CardOut, CardPatch, CardSearchOut, ColumnOut,
+    CommentIn, CommentOut, CommentPatch,
+)
 
 router = APIRouter(tags=["cards"])
 
@@ -115,6 +118,9 @@ async def create_card(body: CardIn, s: AsyncSession = Depends(get_session)) -> d
              start_date=body.start_date, due_date=body.due_date, sort_order=order,
              done=done, done_at=daytime.now() if done else None)
     s.add(c)
+    await s.flush()
+    await card_events.log(s, c.id, card_events.CREATED,
+                          column=col.name if body.column_id is not None else None)
     await s.commit()
     await s.refresh(c)
     return await _card_out(s, c)
@@ -152,18 +158,37 @@ async def patch_card(
 ) -> dict:
     c = await _get_card(s, card_id)
     sent = body.model_fields_set
+    # Пишем в журнал только то, что действительно изменилось: сохранение
+    # формы без единой правки не должно оставлять след, иначе журнал
+    # перестаёт что-либо значить.
     if "title" in sent and body.title is not None:
-        c.title = _clean_title(body.title)
+        title = _clean_title(body.title)
+        if title != c.title:
+            await card_events.log(s, c.id, card_events.RENAMED,
+                                  **{"from": c.title, "to": title})
+        c.title = title
     if "description" in sent and body.description is not None:
         c.description = body.description
     if "priority" in sent and body.priority is not None:
-        c.priority = _check_priority(body.priority)
+        priority = _check_priority(body.priority)
+        if priority != c.priority:
+            await card_events.log(s, c.id, card_events.PRIORITY_CHANGED,
+                                  **{"from": c.priority, "to": priority})
+        c.priority = priority
+    if "due_date" in sent and body.due_date != c.due_date:
+        await card_events.log(s, c.id, card_events.DUE_CHANGED,
+                              **{"from": c.due_date, "to": body.due_date})
     # Даты и правило повтора обнуляемы: присланный null — это «убрать срок»,
     # а не «не трогать».
     for field in ("start_date", "due_date", "repeat_rule", "repeat_until"):
         if field in sent:
             setattr(c, field, getattr(body, field))
     if "archived" in sent and body.archived is not None:
+        was_archived = c.archived_at is not None
+        if was_archived != body.archived:
+            await card_events.log(
+                s, c.id,
+                card_events.ARCHIVED if body.archived else card_events.UNARCHIVED)
         c.archived_at = daytime.now() if body.archived else None
     await s.commit()
     await s.refresh(c)
@@ -196,8 +221,9 @@ async def finish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> 
         # Переносим, а не ставим галочку рядом: источник правды про
         # «выполнено» — колонка, иначе состояний становится два.
         await move_card(s, c, target, len(await _column_ids(s, target.id)))
-    else:
+    elif not c.done:
         c.done, c.done_at = True, daytime.now()
+        await card_events.log(s, c.id, card_events.DONE)
         await s.commit()
     await s.refresh(c)
     return await _card_out(s, c)
@@ -210,8 +236,9 @@ async def unfinish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -
     target = await first_open_column(s, col.board_id) if col and c.column_id is not None else None
     if target is not None and col is not None and col.is_done and target.id != c.column_id:
         await move_card(s, c, target, len(await _column_ids(s, target.id)))
-    else:
+    elif c.done:
         c.done, c.done_at = False, None
+        await card_events.log(s, c.id, card_events.UNDONE)
         await s.commit()
     await s.refresh(c)
     return await _card_out(s, c)
@@ -227,12 +254,14 @@ async def attach_label(
     card_id: uuid.UUID, label_id: uuid.UUID, s: AsyncSession = Depends(get_session)
 ) -> dict:
     c = await _get_card(s, card_id)
-    if not await s.get(Label, label_id):
+    label = await s.get(Label, label_id)
+    if not label:
         raise HTTPException(404, "метка не найдена")
     # Повторный тап по метке на телефоне — обычное дело, поэтому идемпотентно.
     existing = await s.get(CardLabel, {"card_id": c.id, "label_id": label_id})
     if existing is None:
         s.add(CardLabel(card_id=c.id, label_id=label_id))
+        await card_events.log(s, c.id, card_events.LABEL_ADDED, label=label.name)
         await s.commit()
     return await _card_out(s, c)
 
@@ -244,6 +273,64 @@ async def detach_label(
     c = await _get_card(s, card_id)
     link = await s.get(CardLabel, {"card_id": c.id, "label_id": label_id})
     if link is not None:
+        label = await s.get(Label, label_id)
         await s.delete(link)
+        await card_events.log(s, c.id, card_events.LABEL_REMOVED,
+                              label=label.name if label else "")
         await s.commit()
     return await _card_out(s, c)
+
+
+@router.get("/cards/{card_id}/activity", response_model=CardActivityOut)
+async def card_activity(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> dict:
+    """Комментарии и журнал одним запросом: модалка всё равно показывает их
+    рядом, а два запроса на открытие карточки — это две задержки подряд."""
+    c = await _get_card(s, card_id)
+    comments = list(await s.scalars(
+        select(CardComment).where(CardComment.card_id == c.id)
+        .order_by(CardComment.created_at)))
+    events = list(await s.scalars(
+        select(CardEvent).where(CardEvent.card_id == c.id)
+        .order_by(CardEvent.created_at.desc(), CardEvent.id)))
+    return {"comments": comments, "events": events}
+
+
+@router.post("/cards/{card_id}/comments", response_model=CommentOut, status_code=201)
+async def add_comment(
+    card_id: uuid.UUID, body: CommentIn, s: AsyncSession = Depends(get_session)
+) -> CardComment:
+    c = await _get_card(s, card_id)
+    text = body.body.strip()
+    if not text:
+        raise HTTPException(400, "комментарий не может быть пустым")
+    comment = CardComment(card_id=c.id, body=text)
+    s.add(comment)
+    await card_events.log(s, c.id, card_events.COMMENT_ADDED)
+    await s.commit()
+    await s.refresh(comment)
+    return comment
+
+
+@router.patch("/comments/{comment_id}", response_model=CommentOut)
+async def patch_comment(
+    comment_id: uuid.UUID, body: CommentPatch, s: AsyncSession = Depends(get_session)
+) -> CardComment:
+    comment = await s.get(CardComment, comment_id)
+    if not comment:
+        raise HTTPException(404, "комментарий не найден")
+    text = body.body.strip()
+    if not text:
+        raise HTTPException(400, "комментарий не может быть пустым")
+    comment.body = text
+    await s.commit()
+    await s.refresh(comment)
+    return comment
+
+
+@router.delete("/comments/{comment_id}", status_code=204)
+async def delete_comment(comment_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> None:
+    comment = await s.get(CardComment, comment_id)
+    if not comment:
+        raise HTTPException(404, "комментарий не найден")
+    await s.delete(comment)
+    await s.commit()
