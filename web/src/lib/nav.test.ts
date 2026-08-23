@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { PRIMARY_TABS, MORE_ITEMS, FINANCE_TABS, LEGACY_REDIRECTS, isMoreActive, isTabActive } from "./nav";
+import {
+  PRIMARY_TABS, MORE_ITEMS, FINANCE_TABS, LEGACY_REDIRECTS, BOARD_VIEWS,
+  boardPath, isMoreActive, isTabActive,
+} from "./nav";
 
 describe("nav model", () => {
   it("главная навигация — 4 пункта, финансы одним разделом", () => {
@@ -27,7 +30,23 @@ describe("nav model", () => {
       "/import": "/finance/import",
       "/categories": "/finance/categories",
       "/calibrate": "/finance/calibrate",
+      "/tasks": "/goals",
     });
+  });
+
+  it("виды доски: канбан, список, календарь", () => {
+    expect(BOARD_VIEWS.map(v => v.label)).toEqual(["Доска", "Список", "Календарь"]);
+  });
+
+  it("boardPath собирает адрес вида", () => {
+    expect(boardPath("abc", "")).toBe("/goals/b/abc");
+    expect(boardPath("abc", "/list")).toBe("/goals/b/abc/list");
+  });
+
+  it("вкладка «Цели» остаётся активной на доске и её видах", () => {
+    for (const p of ["/goals", "/goals/goals", "/goals/all", "/goals/b/abc", "/goals/b/abc/list"]) {
+      expect(isTabActive("/goals", p)).toBe(true);
+    }
   });
 
   it("isTabActive держит вкладку «Финансы» активной на вложенных экранах", () => {

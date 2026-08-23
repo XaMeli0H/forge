@@ -121,3 +121,73 @@ async def board_out(s: AsyncSession, b: Board) -> dict:
         "id": b.id, "goal_id": b.goal_id, "goal_title": title, "name": b.name,
         "sort_order": b.sort_order, "archived": b.archived_at is not None,
     }
+
+
+async def search_cards(
+    s: AsyncSession, *, q: str = "", board_id: uuid.UUID | None = None,
+    goal_id: uuid.UUID | None = None, label_id: uuid.UUID | None = None,
+    priority: str | None = None, due_before=None, done: bool | None = None,
+    archived: bool = False,
+) -> list[dict]:
+    """Плоский список карточек по всем доскам.
+
+    Подзадачи сюда не попадают: список задач, разбавленный их же внутренними
+    пунктами, читать невозможно. Сортировка — по сроку, ближайший первым;
+    карточки без срока уходят в конец, а не вклиниваются в середину.
+    """
+    q_stmt = (
+        select(Card, BoardColumn.name, Board.id, Board.name, Goal.id, Goal.title)
+        .join(BoardColumn, BoardColumn.id == Card.column_id)
+        .join(Board, Board.id == BoardColumn.board_id)
+        .outerjoin(Goal, Goal.id == Board.goal_id)
+        .where(Card.parent_card_id.is_(None))
+    )
+    if archived:
+        q_stmt = q_stmt.where(Card.archived_at.is_not(None))
+    else:
+        q_stmt = q_stmt.where(Card.archived_at.is_(None))
+    if q:
+        like = f"%{q}%"
+        q_stmt = q_stmt.where(Card.title.ilike(like) | Card.description.ilike(like))
+    if board_id is not None:
+        q_stmt = q_stmt.where(Board.id == board_id)
+    if goal_id is not None:
+        q_stmt = q_stmt.where(Board.goal_id == goal_id)
+    if priority is not None:
+        q_stmt = q_stmt.where(Card.priority == priority)
+    if due_before is not None:
+        q_stmt = q_stmt.where(Card.due_date.is_not(None), Card.due_date < due_before)
+    if done is not None:
+        q_stmt = q_stmt.where(Card.done.is_(done))
+    if label_id is not None:
+        q_stmt = q_stmt.where(
+            Card.id.in_(select(CardLabel.card_id).where(CardLabel.label_id == label_id)))
+    # nulls_last: у Postgres по возрастанию NULL идут последними и так, но
+    # полагаться на умолчание в запросе, который читают глазами, не стоит.
+    q_stmt = q_stmt.order_by(Card.due_date.asc().nulls_last(), Card.title)
+
+    rows = (await s.execute(q_stmt)).all()
+    cards = [r[0] for r in rows]
+    card_ids = [c.id for c in cards]
+    labels = await _labels_by_card(s, card_ids)
+    subtasks = await _subtasks_by_card(s, card_ids)
+    comments = await _count_by_card(s, CardComment, card_ids)
+    attachments = await _count_by_card(s, CardAttachment, card_ids)
+
+    out = []
+    for card, column_name, b_id, b_name, g_id, g_title in rows:
+        sub_done, sub_total = subtasks.get(card.id, (0, 0))
+        out.append({
+            "id": card.id, "column_id": card.column_id, "title": card.title,
+            "due_date": card.due_date, "start_date": card.start_date,
+            "priority": card.priority, "done": card.done, "sort_order": card.sort_order,
+            "labels": labels.get(card.id, []),
+            "subtask_done": sub_done, "subtask_total": sub_total,
+            "comment_count": comments.get(card.id, 0),
+            "attachment_count": attachments.get(card.id, 0),
+            "board_id": b_id, "board_name": b_name,
+            "goal_id": g_id, "goal_title": g_title,
+            "column_name": column_name,
+            "archived": card.archived_at is not None,
+        })
+    return out

@@ -269,29 +269,6 @@ class GoalOut(BaseModel):
     filter_override_conscious: bool
 
 
-class TaskIn(BaseModel):
-    title: str
-    due_date: date | None = None
-    note: str = ""
-
-
-class TaskPatch(BaseModel):
-    title: str | None = None
-    done: bool | None = None
-    due_date: date | None = None
-    note: str | None = None
-
-
-class TaskOut(BaseModel):
-    id: uuid.UUID
-    title: str
-    done: bool
-    due_date: date | None
-    note: str
-    done_at: datetime | None
-    overdue: bool
-
-
 class NoteIn(BaseModel):
     title: str = ""
     body: str = ""
@@ -526,3 +503,15 @@ class LabelPatch(BaseModel):
     name: str | None = None
     color: str | None = None
     sort_order: int | None = None
+
+
+class CardSearchOut(CardBriefOut):
+    """Карточка в плоском списке: к бейджам доски добавлен путь — доска, цель
+    и колонка, — иначе в общем списке непонятно, откуда карточка."""
+    board_id: uuid.UUID
+    board_name: str
+    goal_id: uuid.UUID | None
+    goal_title: str | None
+    column_name: str
+    done: bool
+    archived: bool

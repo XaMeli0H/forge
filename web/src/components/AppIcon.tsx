@@ -15,7 +15,13 @@ export type AppIconName =
   | "logout"
   | "target"
   | "check"
-  | "note";
+  | "note"
+  | "plus"
+  | "board"
+  | "list"
+  | "calendar"
+  | "close"
+  | "clock";
 
 const PATHS: Record<AppIconName, ReactNode> = {
   home: (
@@ -115,6 +121,49 @@ const PATHS: Record<AppIconName, ReactNode> = {
       <polyline points="14 3 14 9 20 9" />
       <line x1="8" x2="14" y1="13" y2="13" />
       <line x1="8" x2="14" y1="17" y2="17" />
+    </>
+  ),
+  plus: (
+    <>
+      <line x1="12" x2="12" y1="5" y2="19" />
+      <line x1="5" x2="19" y1="12" y2="12" />
+    </>
+  ),
+  board: (
+    <>
+      <rect x="3" y="4" width="5" height="16" rx="1" />
+      <rect x="10" y="4" width="5" height="11" rx="1" />
+      <rect x="17" y="4" width="4" height="7" rx="1" />
+    </>
+  ),
+  list: (
+    <>
+      <line x1="9" x2="20" y1="6" y2="6" />
+      <line x1="9" x2="20" y1="12" y2="12" />
+      <line x1="9" x2="20" y1="18" y2="18" />
+      <circle cx="4.5" cy="6" r="1" />
+      <circle cx="4.5" cy="12" r="1" />
+      <circle cx="4.5" cy="18" r="1" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <line x1="3" x2="21" y1="10" y2="10" />
+      <line x1="8" x2="8" y1="3" y2="7" />
+      <line x1="16" x2="16" y1="3" y2="7" />
+    </>
+  ),
+  close: (
+    <>
+      <line x1="6" x2="18" y1="6" y2="18" />
+      <line x1="18" x2="6" y1="6" y2="18" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <polyline points="12 7 12 12 15 14" />
     </>
   ),
 };

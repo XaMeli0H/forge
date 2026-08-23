@@ -27,6 +27,17 @@ export const FINANCE_TABS: NavItem[] = [
   { to: "/finance/calibrate", label: "Калибровка", icon: "check" },
 ];
 
+// Виды одной доски. Пустой путь — сам канбан: он же адрес доски.
+export const BOARD_VIEWS: { path: string; label: string; icon: AppIconName }[] = [
+  { path: "", label: "Доска", icon: "board" },
+  { path: "/list", label: "Список", icon: "list" },
+  { path: "/calendar", label: "Календарь", icon: "calendar" },
+];
+
+export function boardPath(boardId: string, view: string = ""): string {
+  return `/goals/b/${boardId}${view}`;
+}
+
 // Старые адреса финансовых экранов — приложение стоит на телефонах как PWA
 // с закладками на них, поэтому редиректим, а не удаляем.
 export const LEGACY_REDIRECTS: Record<string, string> = {
@@ -38,6 +49,8 @@ export const LEGACY_REDIRECTS: Record<string, string> = {
   "/import": "/finance/import",
   "/categories": "/finance/categories",
   "/calibrate": "/finance/calibrate",
+  // «Задачи» переехали в доску «Входящие» внутри «Целей».
+  "/tasks": "/goals",
 };
 
 export function isTabActive(to: string, pathname: string): boolean {

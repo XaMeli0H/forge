@@ -1,0 +1,90 @@
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import type { CardBriefT } from "../../api/client";
+import { AppIcon } from "../AppIcon";
+import { dueLabel, isOverdue } from "../../lib/dueDate";
+
+// Полоска приоритета слева от заголовка. «none» — без полоски: у большинства
+// карточек приоритета нет, и рисовать серую линию на каждой значит превратить
+// её в шум.
+const PRIORITY_BAR: Record<string, string> = {
+  low: "bg-dim/50",
+  med: "bg-accent/70",
+  high: "bg-neg",
+};
+
+export function CardBody({ card }: { card: CardBriefT }) {
+  const overdue = isOverdue(card.due_date, card.done);
+  const bar = PRIORITY_BAR[card.priority];
+  const badges = (
+    <>
+      {card.due_date && (
+        <span className={overdue ? "text-neg" : "text-dim"}>{dueLabel(card.due_date)}</span>
+      )}
+      {card.subtask_total > 0 && (
+        <span className={card.subtask_done === card.subtask_total ? "text-accent" : "text-dim"}>
+          {card.subtask_done}/{card.subtask_total}
+        </span>
+      )}
+      {card.comment_count > 0 && <span className="text-dim">💬 {card.comment_count}</span>}
+      {card.attachment_count > 0 && <span className="text-dim">📎 {card.attachment_count}</span>}
+    </>
+  );
+  const hasBadges = card.due_date || card.subtask_total > 0
+    || card.comment_count > 0 || card.attachment_count > 0;
+
+  return (
+    <div className="flex gap-2">
+      {bar && <span className={`w-0.5 shrink-0 rounded-full ${bar}`} aria-hidden />}
+      <div className="min-w-0 flex-1">
+        {card.labels.length > 0 && (
+          <div className="mb-1 flex flex-wrap gap-1">
+            {card.labels.map((l) => (
+              <span key={l.id} title={l.name}
+                className="h-1.5 w-6 rounded-full"
+                style={{ background: l.color || "var(--dim)" }} />
+            ))}
+          </div>
+        )}
+        <div className={`text-sm ${card.done ? "text-dim line-through" : ""}`}>{card.title}</div>
+        {hasBadges && <div className="mt-1 flex flex-wrap gap-2 text-xs">{badges}</div>}
+      </div>
+    </div>
+  );
+}
+
+export default function CardTile({ card, onOpen }: { card: CardBriefT; onOpen: () => void }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: card.id, data: { type: "card", columnId: card.column_id } });
+
+  return (
+    <div ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      // Оригинал прячем, пока карточка «в руке»: сама она едет в DragOverlay,
+      // иначе на экране было бы две одинаковые карточки.
+      className={`rounded-xl border border-line bg-srf p-2.5 ${isDragging ? "opacity-0" : ""}`}
+      {...attributes} {...listeners}>
+      <button onClick={onOpen} className="w-full text-left">
+        <CardBody card={card} />
+      </button>
+    </div>
+  );
+}
+
+/** Карточка под пальцем: та же вёрстка, но без сортировки и обработчиков. */
+export function CardGhost({ card }: { card: CardBriefT }) {
+  return (
+    <div className="rotate-2 rounded-xl border border-accent/40 bg-srf-over p-2.5 shadow-lg">
+      <CardBody card={card} />
+    </div>
+  );
+}
+
+export function AddCardButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button onClick={onClick}
+      className="flex min-h-11 w-full items-center gap-1.5 rounded-xl border border-dashed border-line px-2.5 text-sm text-dim hover:text-ink">
+      <AppIcon name="plus" className="size-4" /> Карточка
+    </button>
+  );
+}

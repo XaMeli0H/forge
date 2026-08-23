@@ -1,0 +1,52 @@
+import type { CardSearchT } from "../../api/client";
+import { dueLabel, isOverdue } from "../../lib/dueDate";
+
+// Строка карточки в плоских видах: «Список», «Все задачи», день календаря.
+// В отличие от плитки на доске показывает ещё и путь — доску, цель, колонку.
+
+const PRIORITY_BAR: Record<string, string> = {
+  low: "bg-dim/50",
+  med: "bg-accent/70",
+  high: "bg-neg",
+};
+
+export default function CardRow({ card, showPath = true, onOpen }: {
+  card: CardSearchT; showPath?: boolean; onOpen: () => void;
+}) {
+  const overdue = isOverdue(card.due_date, card.done);
+  const bar = PRIORITY_BAR[card.priority];
+  return (
+    <button onClick={onOpen}
+      className="flex w-full items-start gap-2 rounded-xl border border-line bg-srf px-3 py-2.5 text-left hover:border-accent/40">
+      {bar && <span className={`mt-0.5 w-0.5 shrink-0 self-stretch rounded-full ${bar}`} aria-hidden />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start gap-2">
+          <span className={`min-w-0 flex-1 text-sm ${card.done ? "text-dim line-through" : ""}`}>
+            {card.title}
+          </span>
+          {card.due_date && (
+            <span className={`shrink-0 text-xs ${overdue ? "text-neg" : "text-dim"}`}>
+              {dueLabel(card.due_date)}
+            </span>
+          )}
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-dim">
+          {card.labels.map((l) => (
+            <span key={l.id} className="flex items-center gap-1">
+              <span className="size-1.5 rounded-full" style={{ background: l.color || "var(--dim)" }} />
+              {l.name}
+            </span>
+          ))}
+          {showPath && (
+            <span className="truncate">
+              {card.goal_title ? `${card.goal_title} · ` : ""}{card.board_name} · {card.column_name}
+            </span>
+          )}
+          {card.subtask_total > 0 && <span>{card.subtask_done}/{card.subtask_total}</span>}
+          {card.comment_count > 0 && <span>💬 {card.comment_count}</span>}
+          {card.attachment_count > 0 && <span>📎 {card.attachment_count}</span>}
+        </div>
+      </div>
+    </button>
+  );
+}

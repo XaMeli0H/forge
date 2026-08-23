@@ -35,10 +35,6 @@ export type GoalT = {
   filter_has_score: boolean; filter_long_horizon: boolean; filter_matches_values: boolean;
   filter_uses_top_talents: boolean; filter_override_conscious: boolean;
 };
-export type TaskT = {
-  id: string; title: string; done: boolean; due_date: string | null; note: string;
-  done_at: string | null; overdue: boolean;
-};
 export type NoteT = {
   id: string; title: string; body: string; created_at: string; updated_at: string;
 };
@@ -77,6 +73,51 @@ export type MerchantRuleT = {
   id: string; merchant_norm: string; category_id: string; category_name: string; created_at: string;
 };
 
+// --- Канбан-доски ---
+// Иерархия: Цель → Доска → Колонка → Карточка (+подзадачи). Цель на карточке
+// не хранится — она выводится по цепочке и приезжает уже развёрнутой в CardT.
+export type LabelT = { id: string; name: string; color: string };
+export type CardBriefT = {
+  id: string; column_id: string | null; title: string;
+  due_date: string | null; start_date: string | null; priority: string;
+  done: boolean; sort_order: number; labels: LabelT[];
+  subtask_done: number; subtask_total: number;
+  comment_count: number; attachment_count: number;
+};
+export type ColumnT = {
+  id: string; board_id: string; name: string; color: string; sort_order: number;
+  wip_limit: number | null; is_done: boolean; archived: boolean;
+  card_count: number; over_limit: boolean; cards: CardBriefT[];
+};
+export type BoardT = {
+  id: string; goal_id: string | null; goal_title: string | null;
+  name: string; sort_order: number; archived: boolean;
+};
+export type BoardFullT = BoardT & { columns: ColumnT[] };
+// Карточка в плоском списке — к бейджам доски добавлен путь: доска, цель и
+// колонка. Без него в общем списке непонятно, откуда карточка взялась.
+export type CardSearchT = CardBriefT & {
+  board_id: string; board_name: string;
+  goal_id: string | null; goal_title: string | null;
+  column_name: string; archived: boolean;
+};
+export type SubtaskT = {
+  id: string; title: string; done: boolean; due_date: string | null;
+  priority: string; sort_order: number;
+};
+export type CardT = {
+  id: string; column_id: string | null; parent_card_id: string | null;
+  board_id: string | null; board_name: string | null;
+  goal_id: string | null; goal_title: string | null;
+  title: string; description: string; priority: string;
+  start_date: string | null; due_date: string | null;
+  done: boolean; done_at: string | null; sort_order: number;
+  repeat_rule: string | null; repeat_until: string | null; archived: boolean;
+  labels: LabelT[]; subtasks: SubtaskT[];
+  comment_count: number; attachment_count: number;
+  created_at: string; updated_at: string;
+};
+
 const BASE = "/api";
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -96,5 +137,5 @@ export const api = {
   get: <T>(p: string) => req<T>("GET", p),
   post: <T>(p: string, b?: unknown) => req<T>("POST", p, b),
   patch: <T>(p: string, b?: unknown) => req<T>("PATCH", p, b),
-  del: (p: string) => req<void>("DELETE", p),
+  del: <T = void>(p: string) => req<T>("DELETE", p),
 };

@@ -1,17 +1,19 @@
 import uuid
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import daytime
-from app.board_view import column_outs
+from app.board_view import column_outs, search_cards
 from app.card_ops import done_column, first_open_column, move_card, next_sort_order
 from app.db import get_session
 from app.models import (
     Board, BoardColumn, Card, CardAttachment, CardComment, CardLabel, Goal, Label,
 )
-from app.schemas import CardIn, CardMoveIn, CardOut, CardPatch, ColumnOut
+from app.schemas import CardIn, CardMoveIn, CardOut, CardPatch, CardSearchOut, ColumnOut
 
 router = APIRouter(tags=["cards"])
 
@@ -116,6 +118,27 @@ async def create_card(body: CardIn, s: AsyncSession = Depends(get_session)) -> d
     await s.commit()
     await s.refresh(c)
     return await _card_out(s, c)
+
+
+@router.get("/cards", response_model=list[CardSearchOut])
+async def find_cards(
+    q: str = "",
+    board_id: uuid.UUID | None = None,
+    goal_id: uuid.UUID | None = None,
+    label_id: uuid.UUID | None = None,
+    priority: str | None = None,
+    due_before: date | None = None,
+    done: bool | None = None,
+    archived: bool = False,
+    s: AsyncSession = Depends(get_session),
+) -> list[dict]:
+    """Плоский список карточек по всем доскам — питает виды «Список»,
+    «Все задачи» и «Календарь»."""
+    if priority is not None:
+        _check_priority(priority)
+    return await search_cards(
+        s, q=q.strip(), board_id=board_id, goal_id=goal_id, label_id=label_id,
+        priority=priority, due_before=due_before, done=done, archived=archived)
 
 
 @router.get("/cards/{card_id}", response_model=CardOut)

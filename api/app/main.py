@@ -8,7 +8,7 @@ from app.auth import require_user
 from app.config import settings, verify_prod_config
 from app.routers import (
     accounts, auth, boards, cards, categories, debts, goals, imports, investments, labels,
-    merchant_rules, metrics, moves, notes, obligations, pockets, series, stats, summary, tasks,
+    merchant_rules, metrics, moves, notes, obligations, pockets, series, stats, summary,
     transactions, visits,
 )
 
@@ -57,7 +57,6 @@ app.include_router(pockets.router, dependencies=[Depends(require_user)])
 app.include_router(series.router, dependencies=[Depends(require_user)])
 app.include_router(stats.router, dependencies=[Depends(require_user)])
 app.include_router(summary.router, dependencies=[Depends(require_user)])
-app.include_router(tasks.router, dependencies=[Depends(require_user)])
 app.include_router(transactions.router, dependencies=[Depends(require_user)])
 app.include_router(visits.router, dependencies=[Depends(require_user)])
 

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, type GoalT } from "../api/client";
-import { formatMinor } from "../lib/money";
-import GoalModal from "../components/GoalModal";
+import { api, type GoalT } from "../../api/client";
+import { formatMinor } from "../../lib/money";
+import GoalModal from "../../components/GoalModal";
 
 function plural(n: number): string {
   const t = n % 100;
@@ -72,9 +72,8 @@ export default function Goals() {
   const [modal, setModal] = useState<GoalT | null | "new">(null);
   const items = goals.data ?? [];
   return (
-    <div className="p-4 md:p-6">
-      <div className="mb-4 flex items-center justify-between md:max-w-xl">
-        <h1 className="text-lg font-semibold">Цели</h1>
+    <div>
+      <div className="mb-3 flex justify-end md:max-w-xl">
         <button onClick={() => setModal("new")} className="rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent">+ Цель</button>
       </div>
       <div className="flex flex-col gap-2 md:max-w-xl">
