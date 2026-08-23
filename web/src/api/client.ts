@@ -37,6 +37,8 @@ export type GoalT = {
   filter_uses_top_talents: boolean; filter_override_conscious: boolean;
   // Проработка цели по 17 пунктам. Прогресс приходит с сервера: авто-условия
   // смотрят в поля цели, и клиент их даже не знает.
+  // Привязанная метрика: её счёт показывает пункт «Measurable» в проработке.
+  metric_id: string | null; metric_title: string | null;
   start_date: string | null; pinned: boolean;
   review_rule: string | null; review_next_on: string | null; review_due: boolean;
   checklist_done: number; checklist_total: number; checklist: ChecklistItemT[];

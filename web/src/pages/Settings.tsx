@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { MAX, MIN, THEMES, useSettings } from "../settings/SettingsContext";
+import MetricsSection from "../components/MetricsSection";
 
 export default function Settings() {
   const { settings, setFontScale, toggleHideBalance, setTheme, reset } = useSettings();
@@ -18,6 +19,8 @@ export default function Settings() {
     <div className="p-4 md:p-6">
       <h1 className="mb-4 text-lg font-semibold">Настройки</h1>
       <div className="flex max-w-md flex-col gap-5">
+        <MetricsSection />
+
         <section className="rounded-xl border border-line bg-srf p-4">
           <div className="mb-2 text-sm font-medium">Тема</div>
           <div className="grid grid-cols-2 gap-2">

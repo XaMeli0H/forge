@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type GoalT } from "../../api/client";
 import { errText } from "../../lib/errText";
+import MetricModal from "../MetricModal";
 import RepeatPicker from "../board/RepeatPicker";
 import type { ChecklistDef } from "../../lib/goalChecklist";
+import type { MetricT } from "../../lib/metrics";
 
 // Содержимое одного пункта проработки: текст методологии, поле и отметка.
 // Вынесено отдельно, потому что нужно двоим — раскрытому пункту в списке на
@@ -40,14 +42,7 @@ function AutoField({ def, goal, onGoal, onError }: {
           onSave={(year_vision) => patch.mutate({ year_vision })} rows={2} />
       );
     case "target":
-      return (
-        <div className="text-sm text-dim">
-          {goal.target_minor !== null
-            ? "Сумма цели задана — измеритель есть."
-            : "Задай сумму цели или привяжи метрику в настройках цели: без "
-              + "измерителя момент достижения нечем зафиксировать."}
-        </div>
-      );
+      return <MeasurableField goal={goal} onGoal={onGoal} onError={onError} />;
     case "pinned":
       return (
         <button onClick={() => patch.mutate({ pinned: !goal.pinned })}
@@ -74,6 +69,75 @@ function AutoField({ def, goal, onGoal, onError }: {
     default:
       return null;
   }
+}
+
+/** Измеритель цели: привязанная метрика или денежная сумма.
+ *
+ *  Раньше здесь была подпись «привяжи метрику в настройках цели» — а в
+ *  настройках такого поля не было вовсе. Теперь метрика заводится прямо
+ *  отсюда и сразу привязывается: пункт отмечается в том же движении.
+ */
+function MeasurableField({ goal, onGoal, onError }: {
+  goal: GoalT; onGoal: (g: GoalT) => void; onError: (e: Error) => void;
+}) {
+  const [creating, setCreating] = useState(false);
+  const metrics = useQuery({
+    queryKey: ["metrics"], queryFn: () => api.get<MetricT[]>("/metrics"),
+  });
+  const attach = useMutation({
+    mutationFn: (metricId: string) =>
+      api.patch<GoalT>(`/goals/${goal.id}`, { metric_id: metricId }),
+    onSuccess: onGoal, onError,
+  });
+  const detach = useMutation({
+    mutationFn: () => api.patch<GoalT>(`/goals/${goal.id}`, { metric_id: null }),
+    onSuccess: onGoal, onError,
+  });
+
+  if (goal.metric_id) {
+    return (
+      <div className="flex items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1 truncate">
+          измеритель: {goal.metric_title ?? "метрика"}
+        </span>
+        <button onClick={() => detach.mutate()} disabled={detach.isPending}
+          className="shrink-0 rounded-lg border border-line px-2.5 py-1 text-xs text-dim">
+          отвязать
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="text-sm text-dim">
+        {goal.target_minor !== null
+          ? "Сумма цели задана — измеритель есть. Можно добавить и метрику."
+          : "Без измерителя момент достижения нечем зафиксировать: задай сумму "
+            + "цели в настройках или заведи метрику."}
+      </div>
+      {/* Выбор уже заведённой метрики, а не только создание новой: метрику
+          могли завести раньше из настроек, и тогда «Завести метрику» была бы
+          тупиком — пришлось бы плодить вторую такую же. */}
+      {(metrics.data ?? []).length > 0 && (
+        <select className={FIELD} value=""
+          onChange={(e) => { if (e.target.value) attach.mutate(e.target.value); }}>
+          <option value="">— выбрать метрику —</option>
+          {(metrics.data ?? []).map((m) => (
+            <option key={m.id} value={m.id}>{m.title}</option>
+          ))}
+        </select>
+      )}
+      <button onClick={() => setCreating(true)}
+        className="self-start rounded-lg bg-accent-dim px-3 py-2 text-sm font-semibold text-accent">
+        Завести метрику
+      </button>
+      {creating && (
+        <MetricModal metric={null} onClose={() => setCreating(false)}
+          onCreated={(id) => attach.mutate(id)} />
+      )}
+    </>
+  );
 }
 
 /** Текстовое поле, которое сохраняется по уходу фокуса, а не на каждый символ:
