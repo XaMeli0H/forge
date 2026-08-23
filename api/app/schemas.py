@@ -360,3 +360,91 @@ class MetricPatch(BaseModel):
     my_value: str | None = None
     rival_label: str | None = None
     rival_value: str | None = None
+
+
+# --- Канбан-доски -----------------------------------------------------------
+# Наружу архив — булев флаг, в базе — отметка времени archived_at: интерфейсу
+# дата не нужна, а точное время выручает при разборе «куда делась доска».
+
+class BoardIn(BaseModel):
+    name: str
+    goal_id: uuid.UUID | None = None
+
+
+class BoardPatch(BaseModel):
+    name: str | None = None
+    goal_id: uuid.UUID | None = None
+    sort_order: int | None = None
+    archived: bool | None = None
+
+
+class BoardOut(BaseModel):
+    id: uuid.UUID
+    goal_id: uuid.UUID | None
+    goal_title: str | None
+    name: str
+    sort_order: int
+    archived: bool
+
+
+class ColumnIn(BaseModel):
+    name: str
+    color: str = ""
+    wip_limit: int | None = Field(default=None, gt=0)
+    is_done: bool = False
+
+
+class ColumnPatch(BaseModel):
+    name: str | None = None
+    color: str | None = None
+    wip_limit: int | None = Field(default=None, gt=0)
+    is_done: bool | None = None
+    archived: bool | None = None
+
+
+class ColumnMoveIn(BaseModel):
+    to_index: int
+
+
+class LabelOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    name: str
+    color: str
+
+
+class CardBriefOut(BaseModel):
+    """Карточка в том виде, в каком она нужна доске: без описания и истории,
+    зато со всеми счётчиками для строки бейджей."""
+    id: uuid.UUID
+    column_id: uuid.UUID | None
+    title: str
+    due_date: date | None
+    start_date: date | None
+    priority: str
+    done: bool
+    sort_order: int
+    labels: list[LabelOut]
+    subtask_done: int
+    subtask_total: int
+    comment_count: int
+    attachment_count: int
+
+
+class ColumnOut(BaseModel):
+    id: uuid.UUID
+    board_id: uuid.UUID
+    name: str
+    color: str
+    sort_order: int
+    wip_limit: int | None
+    is_done: bool
+    archived: bool
+    card_count: int
+    # Мягкий лимит: превышение подсвечивается, но переносить не запрещает.
+    over_limit: bool
+    cards: list[CardBriefOut]
+
+
+class BoardFullOut(BoardOut):
+    columns: list[ColumnOut]

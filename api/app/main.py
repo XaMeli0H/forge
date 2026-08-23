@@ -7,8 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.auth import require_user
 from app.config import settings, verify_prod_config
 from app.routers import (
-    accounts, auth, categories, debts, goals, imports, investments, merchant_rules, metrics,
-    moves, notes, obligations, pockets, series, stats, summary, tasks, transactions, visits,
+    accounts, auth, boards, categories, debts, goals, imports, investments, merchant_rules,
+    metrics, moves, notes, obligations, pockets, series, stats, summary, tasks, transactions,
+    visits,
 )
 
 
@@ -39,6 +40,7 @@ app.add_middleware(
 )
 app.include_router(accounts.router, dependencies=[Depends(require_user)])
 app.include_router(auth.router)
+app.include_router(boards.router, dependencies=[Depends(require_user)])
 app.include_router(categories.router, dependencies=[Depends(require_user)])
 app.include_router(debts.router, dependencies=[Depends(require_user)])
 app.include_router(goals.router, dependencies=[Depends(require_user)])
