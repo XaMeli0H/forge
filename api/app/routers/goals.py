@@ -9,7 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import daytime, goal_checklist, recurrence
 from app.db import get_session
 from app.goals_calc import days_left, progress, remaining
-from app.models import Account, Goal, GoalChecklistItem, Metric, Transaction
+from app.card_ops import DEFAULT_COLUMNS, next_sort_order
+from app.inbox_migration import INBOX_NAME
+from app.models import (
+    Account, Board, BoardColumn, Card, Goal, GoalChecklistItem, Metric, Transaction,
+)
 from app.schemas import ChecklistPatch, GoalIn, GoalOut, GoalPatch
 
 router = APIRouter(prefix="/goals", tags=["goals"])
@@ -45,6 +49,46 @@ async def _check_pocket(s: AsyncSession, pocket_id: uuid.UUID) -> None:
     a = await s.get(Account, pocket_id)
     if not a or a.kind != "pocket":
         raise HTTPException(400, "копилка не найдена")
+
+
+async def _card_for_goal(s: AsyncSession, column_id: uuid.UUID | None, title: str) -> Card:
+    """Карточка, которой цель будет являться.
+
+    Создаётся до цели: ссылки образуют цикл, и порядок вставки фиксирован.
+    Без указанной колонки берём первую рабочую колонку первой доски — пока
+    доска одна, выбор очевиден.
+    """
+    if column_id is not None:
+        column = await s.get(BoardColumn, column_id)
+        if column is None:
+            raise HTTPException(400, "колонка не найдена")
+    else:
+        column = await s.scalar(
+            select(BoardColumn).join(Board, Board.id == BoardColumn.board_id)
+            .where(BoardColumn.archived_at.is_(None), BoardColumn.is_done.is_(False),
+                   Board.archived_at.is_(None))
+            .order_by(Board.sort_order, BoardColumn.sort_order))
+        if column is None:
+            # Досок нет вовсе — заводим стартовую вместо отказа: состояние,
+            # в котором цель создать нельзя, приложению не нужно.
+            column = await _bootstrap_board(s)
+    card = Card(column_id=column.id, title=title,
+                sort_order=await next_sort_order(s, column_id=column.id))
+    s.add(card)
+    await s.flush()
+    return card
+
+
+async def _bootstrap_board(s: AsyncSession) -> BoardColumn:
+    """Первая доска на чистой базе, с обычным набором колонок."""
+    board = Board(name=INBOX_NAME, sort_order=0)
+    s.add(board)
+    await s.flush()
+    columns = [BoardColumn(board_id=board.id, name=name, sort_order=i, is_done=is_done)
+               for i, (name, is_done) in enumerate(DEFAULT_COLUMNS)]
+    s.add_all(columns)
+    await s.flush()
+    return columns[0]
 
 
 async def _check_metric(s: AsyncSession, metric_id: uuid.UUID) -> None:
@@ -107,7 +151,12 @@ def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date,
 
 def _checklist_out(g: Goal, rows: dict, today: date) -> dict:
     """Все 17 пунктов, независимо от того, есть ли под них строки в базе:
-    состав чек-листа задаёт код, а не наличие записей."""
+    состав задаёт код, а не наличие записей.
+
+    Наружу это «эффективность цели» — качество её заполнения. Семь пунктов
+    отмечаются по полям и вручную не ставятся, поэтому процент остаётся
+    измерением, а не самооценкой.
+    """
     acknowledged = {key for key, row in rows.items() if row.acknowledged_at is not None}
     items = [
         {"key": key,
@@ -115,15 +164,19 @@ def _checklist_out(g: Goal, rows: dict, today: date) -> dict:
          "note": rows[key].note if key in rows else ""}
         for key in goal_checklist.KEYS
     ]
+    done, total = sum(1 for i in items if i["done"]), len(goal_checklist.KEYS)
     return {
+        "card_id": g.card_id,
         "start_date": g.start_date,
         "pinned": g.pinned,
         "review_rule": g.review_rule,
         "review_next_on": g.review_next_on,
         "review_due": g.review_next_on is not None and g.review_next_on <= today,
-        "checklist_done": sum(1 for i in items if i["done"]),
-        "checklist_total": len(goal_checklist.KEYS),
-        "checklist": items,
+        "effectiveness_done": done,
+        "effectiveness_total": total,
+        # Процент считает сервер: клиент округлял бы сам и однажды разошёлся.
+        "effectiveness_pct": round(done * 100 / total),
+        "effectiveness": items,
     }
 
 
@@ -178,9 +231,12 @@ async def create_goal(body: GoalIn, s: AsyncSession = Depends(get_session)) -> d
                        + ". Скорее всего, это чужая игра.",
             "failed": failed})
 
-    data = body.model_dump(exclude={"filter"})
+    card = await _card_for_goal(s, body.column_id, title)
+
+    data = body.model_dump(exclude={"filter", "column_id"})
     data["title"], data["year_vision"] = title, year_vision
     g = Goal(
+        card_id=card.id,
         **data,
         filter_has_score=body.filter.has_score,
         filter_long_horizon=body.filter.long_horizon,
@@ -263,7 +319,10 @@ async def delete_goal(goal_id: uuid.UUID, s: AsyncSession = Depends(get_session)
     g = await s.get(Goal, goal_id)
     if not g:
         raise HTTPException(404, "цель не найдена")
-    await s.delete(g)
+    # Удаляем карточку — цель уедет за ней каскадом. Иначе на доске осталась
+    # бы карточка-призрак с названием удалённой цели.
+    card = await s.get(Card, g.card_id) if g.card_id else None
+    await s.delete(card or g)
     await s.commit()
 
 

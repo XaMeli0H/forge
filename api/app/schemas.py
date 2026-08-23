@@ -209,6 +209,10 @@ class GoalIn(BaseModel):
     week_target: str = ""
     alt_paths: list[str] = Field(default_factory=list)
     metric_id: uuid.UUID | None = None
+    # Колонка, в которой появится карточка цели. Не обязательна: без неё
+    # карточка ложится в первую рабочую колонку первой доски — выбор очевиден,
+    # пока доска одна, и требовать его значило бы плодить 400 на ровном месте.
+    column_id: uuid.UUID | None = None
     filter: GoalFilterIn = Field(default_factory=GoalFilterIn)
     # Финансовая часть — только для целей-накоплений; не у каждой цели
     # каскада есть денежный таргет (например, «пробежать полумарафон»).
@@ -242,7 +246,7 @@ class GoalPatch(BaseModel):
     review_rule: str | None = None
 
 
-class ChecklistItemOut(BaseModel):
+class GoalChecklistItemOut(BaseModel):
     key: str
     done: bool
     note: str
@@ -295,9 +299,12 @@ class GoalOut(BaseModel):
     review_rule: str | None
     review_next_on: date | None
     review_due: bool
-    checklist_done: int
-    checklist_total: int
-    checklist: list[ChecklistItemOut]
+    # Эффективность цели = качество её заполнения по 17 пунктам.
+    card_id: uuid.UUID | None
+    effectiveness_done: int
+    effectiveness_total: int
+    effectiveness_pct: int
+    effectiveness: list[GoalChecklistItemOut]
 
 
 class NoteIn(BaseModel):

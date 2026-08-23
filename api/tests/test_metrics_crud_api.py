@@ -145,7 +145,7 @@ async def test_metric_attached_to_goal_marks_measurable(client):
     g = (await client.post("/goals", json={"title": "Выучить немецкий",
                                            "year_vision": "B2 за год",
                                            "metric_id": m["id"]})).json()
-    by_key = {i["key"]: i for i in g["checklist"]}
+    by_key = {i["key"]: i for i in g["effectiveness"]}
     assert by_key["measurable"]["done"] is True
 
 
@@ -159,7 +159,7 @@ async def test_deleting_metric_keeps_the_goal_alive(client, session):
     await client.delete(f"/metrics/{m['id']}")
     fresh = (await client.get(f"/goals/{g['id']}")).json()
     assert fresh["id"] == g["id"]
-    by_key = {i["key"]: i for i in fresh["checklist"]}
+    by_key = {i["key"]: i for i in fresh["effectiveness"]}
     assert by_key["measurable"]["done"] is False
     assert (await session.scalars(select(Goal))).one().metric_id is None
 

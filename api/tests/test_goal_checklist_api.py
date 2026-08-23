@@ -12,7 +12,7 @@ async def _goal(client, **extra) -> dict:
 
 
 def _by_key(goal: dict) -> dict[str, dict]:
-    return {item["key"]: item for item in goal["checklist"]}
+    return {item["key"]: item for item in goal["effectiveness"]}
 
 
 # --- выдача цели ---
@@ -21,8 +21,8 @@ async def test_new_goal_carries_all_seventeen_items(client):
     """Строк в базе ещё нет, но пункты приходят все: их состав задаёт код, а
     не наличие записей."""
     g = await _goal(client)
-    assert [i["key"] for i in g["checklist"]] == list(KEYS)
-    assert g["checklist_total"] == 17
+    assert [i["key"] for i in g["effectiveness"]] == list(KEYS)
+    assert g["effectiveness_total"] == 17
 
 
 async def test_progress_counts_filled_fields_without_any_rows(client):
@@ -32,7 +32,7 @@ async def test_progress_counts_filled_fields_without_any_rows(client):
     assert _by_key(g)["deadline"]["done"] is True
     assert _by_key(g)["relevant"]["done"] is True
     assert _by_key(g)["written"]["done"] is False
-    assert g["checklist_done"] == 2
+    assert g["effectiveness_done"] == 2
 
 
 async def test_note_field_marks_written(client):
@@ -82,7 +82,7 @@ async def test_clearing_review_rule_clears_the_date(client):
 async def test_get_single_goal(client):
     g = await _goal(client)
     got = (await client.get(f"/goals/{g['id']}")).json()
-    assert got["id"] == g["id"] and len(got["checklist"]) == 17
+    assert got["id"] == g["id"] and len(got["effectiveness"]) == 17
 
 
 async def test_get_missing_goal_is_404(client):
@@ -94,7 +94,7 @@ async def test_list_carries_progress_too(client):
     списочной выдаче, а не только у одной цели."""
     await _goal(client, due_date="2026-11-15")
     listed = (await client.get("/goals")).json()[0]
-    assert listed["checklist_done"] == 2 and listed["checklist_total"] == 17
+    assert listed["effectiveness_done"] == 2 and listed["effectiveness_total"] == 17
 
 
 # --- заполнение пункта ---
@@ -112,7 +112,7 @@ async def test_acknowledge_marks_reflective_item(client):
     r = await client.patch(f"/goals/{g['id']}/checklist/as_order",
                            json={"acknowledged": True})
     assert _by_key(r.json())["as_order"]["done"] is True
-    assert r.json()["checklist_done"] == 2, "плюс relevant от видения года"
+    assert r.json()["effectiveness_done"] == 2, "плюс relevant от видения года"
 
 
 async def test_acknowledge_can_be_taken_back(client):
@@ -170,7 +170,7 @@ async def test_full_pass_reaches_seventeen(client):
             await client.patch(f"/goals/{g['id']}/checklist/{key}",
                                json={"acknowledged": True, "note": "продумано"})
     got = (await client.get(f"/goals/{g['id']}")).json()
-    assert got["checklist_done"] == 17
+    assert got["effectiveness_done"] == 17
 
 
 async def test_deleting_goal_removes_checklist_rows(client):
