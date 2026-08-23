@@ -5,18 +5,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import daytime
+from app import daytime, goal_checklist, recurrence
 from app.db import get_session
 from app.goals_calc import days_left, progress, remaining
-from app.models import Account, Goal, Metric, Transaction
-from app.schemas import GoalIn, GoalOut, GoalPatch
+from app.models import Account, Goal, GoalChecklistItem, Metric, Transaction
+from app.schemas import ChecklistPatch, GoalIn, GoalOut, GoalPatch
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
 _STATUSES = {"active", "done"}
 # Обнулять можно только эти поля; для остальных null в PATCH означает
 # «не трогать», иначе прилетел бы NOT NULL из БД.
-_NULLABLE = {"due_date", "pocket_id", "target_minor", "metric_id"}
+_NULLABLE = {"due_date", "pocket_id", "target_minor", "metric_id",
+             "start_date", "review_rule"}
 STALE_DAYS = 21
 _FILTER_LABELS = {
     "has_score": "здесь нельзя вести счёт",
@@ -50,7 +51,20 @@ async def _check_metric(s: AsyncSession, metric_id: uuid.UUID) -> None:
         raise HTTPException(400, "метрика не найдена")
 
 
-def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date) -> dict:
+async def _checklist_rows(s: AsyncSession, goal_ids: set[uuid.UUID]) -> dict:
+    """{цель: {ключ: строка}} — одним запросом на весь список целей."""
+    if not goal_ids:
+        return {}
+    rows = await s.scalars(
+        select(GoalChecklistItem).where(GoalChecklistItem.goal_id.in_(goal_ids)))
+    out: dict = {}
+    for row in rows:
+        out.setdefault(row.goal_id, {})[row.key] = row
+    return out
+
+
+def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date,
+         checklist: dict | None = None) -> dict:
     # Привязанная копилка — источник правды по накопленному; saved_minor у такой
     # цели остаётся в БД, но наружу не показывается.
     name, saved = None, g.saved_minor
@@ -81,12 +95,36 @@ def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date) -> dic
         "filter_matches_values": g.filter_matches_values,
         "filter_uses_top_talents": g.filter_uses_top_talents,
         "filter_override_conscious": g.filter_override_conscious,
+        **_checklist_out(g, checklist or {}, today),
+    }
+
+
+def _checklist_out(g: Goal, rows: dict, today: date) -> dict:
+    """Все 17 пунктов, независимо от того, есть ли под них строки в базе:
+    состав чек-листа задаёт код, а не наличие записей."""
+    acknowledged = {key for key, row in rows.items() if row.acknowledged_at is not None}
+    items = [
+        {"key": key,
+         "done": goal_checklist.item_done(g, key, acknowledged),
+         "note": rows[key].note if key in rows else ""}
+        for key in goal_checklist.KEYS
+    ]
+    return {
+        "start_date": g.start_date,
+        "pinned": g.pinned,
+        "review_rule": g.review_rule,
+        "review_next_on": g.review_next_on,
+        "review_due": g.review_next_on is not None and g.review_next_on <= today,
+        "checklist_done": sum(1 for i in items if i["done"]),
+        "checklist_total": len(goal_checklist.KEYS),
+        "checklist": items,
     }
 
 
 async def _one(s: AsyncSession, g: Goal) -> dict:
     pockets = await _pocket_state(s, {g.pocket_id} if g.pocket_id else set())
-    return _out(g, pockets, daytime.today())
+    rows = (await _checklist_rows(s, {g.id})).get(g.id, {})
+    return _out(g, pockets, daytime.today(), rows)
 
 
 @router.get("", response_model=list[GoalOut])
@@ -95,8 +133,9 @@ async def list_goals(s: AsyncSession = Depends(get_session)) -> list[dict]:
         select(Goal).order_by(Goal.status == "done", Goal.created_at.desc())
     ))
     pockets = await _pocket_state(s, {g.pocket_id for g in goals if g.pocket_id})
+    rows = await _checklist_rows(s, {g.id for g in goals})
     today = daytime.today()
-    return [_out(g, pockets, today) for g in goals]
+    return [_out(g, pockets, today, rows.get(g.id, {})) for g in goals]
 
 
 @router.post("", response_model=GoalOut, status_code=201)
@@ -176,8 +215,20 @@ async def patch_goal(goal_id: uuid.UUID, body: GoalPatch, s: AsyncSession = Depe
             "override_conscious", g.filter_override_conscious)
     for k, v in data.items():
         setattr(g, k, v)
+    if "review_rule" in data:
+        _reset_review_date(g)
     await s.commit()
     return await _one(s, g)
+
+
+def _reset_review_date(g: Goal) -> None:
+    """Дата ближайшей сверки при смене правила. Правило сняли — снимаем и дату,
+    иначе на Пульте осталась бы висеть сверка, которую нечем повторить."""
+    if not g.review_rule:
+        g.review_next_on = None
+        return
+    today = daytime.today()
+    g.review_next_on = recurrence.next_due(g.review_rule, None, today)
 
 
 @router.post("/{goal_id}/done", response_model=GoalOut)
@@ -197,3 +248,67 @@ async def delete_goal(goal_id: uuid.UUID, s: AsyncSession = Depends(get_session)
         raise HTTPException(404, "цель не найдена")
     await s.delete(g)
     await s.commit()
+
+
+@router.get("/{goal_id}", response_model=GoalOut)
+async def get_goal(goal_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> dict:
+    g = await s.get(Goal, goal_id)
+    if not g:
+        raise HTTPException(404, "цель не найдена")
+    return await _one(s, g)
+
+
+@router.patch("/{goal_id}/checklist/{key}", response_model=GoalOut)
+async def patch_checklist(
+    goal_id: uuid.UUID, key: str, body: ChecklistPatch,
+    s: AsyncSession = Depends(get_session),
+) -> dict:
+    """Заполнить пункт проработки.
+
+    Строка заводится лениво, при первом обращении: у новой цели их нет вовсе, и
+    заводить семнадцать пустых записей на каждую цель незачем.
+    """
+    g = await s.get(Goal, goal_id)
+    if not g:
+        raise HTTPException(404, "цель не найдена")
+    if key not in goal_checklist.KEYS:
+        raise HTTPException(400, "неизвестный пункт чек-листа")
+    if body.acknowledged is not None and goal_checklist.is_auto(key):
+        # Иначе прогресс превратился бы в самооценку: галочка «Дедлайн» стояла
+        # бы при пустом сроке.
+        raise HTTPException(400, "этот пункт отмечается автоматически, по полю цели")
+
+    row = await s.get(GoalChecklistItem, {"goal_id": g.id, "key": key})
+    if row is None:
+        row = GoalChecklistItem(goal_id=g.id, key=key)
+        s.add(row)
+    if body.note is not None:
+        row.note = body.note
+    if body.acknowledged is not None:
+        row.acknowledged_at = daytime.now() if body.acknowledged else None
+    await s.commit()
+    return await _one(s, g)
+
+
+@router.post("/{goal_id}/review", response_model=GoalOut)
+async def do_review(goal_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> dict:
+    """Сверка сделана: сдвигаем дату вперёд по правилу.
+
+    Заодно обновляем last_progress_at — сверка и есть движение, странно ругать
+    за простой цель, по которой только что свёрились.
+    """
+    g = await s.get(Goal, goal_id)
+    if not g:
+        raise HTTPException(404, "цель не найдена")
+    if not g.review_rule:
+        raise HTTPException(400, "у цели не задана периодичность сверок")
+    today = daytime.today()
+    nxt = recurrence.next_due(g.review_rule, g.review_next_on, today)
+    if nxt is None:
+        # Правило испортили руками или через API — не роняем запрос, а честно
+        # говорим, что повторить сверку нечем.
+        raise HTTPException(400, "не удалось разобрать периодичность сверок")
+    g.review_next_on = nxt
+    g.last_progress_at = daytime.now()
+    await s.commit()
+    return await _one(s, g)

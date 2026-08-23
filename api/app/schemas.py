@@ -235,6 +235,22 @@ class GoalPatch(BaseModel):
     saved_minor: int | None = None
     status: str | None = None
     note: str | None = None
+    # Поля проработки (§ чек-лист из 17 пунктов). start_date и review_rule
+    # обнуляемы: присланный null — это «убрать», а не «не трогать».
+    start_date: date | None = None
+    pinned: bool | None = None
+    review_rule: str | None = None
+
+
+class ChecklistItemOut(BaseModel):
+    key: str
+    done: bool
+    note: str
+
+
+class ChecklistPatch(BaseModel):
+    note: str | None = None
+    acknowledged: bool | None = None
 
 
 class GoalOut(BaseModel):
@@ -267,6 +283,17 @@ class GoalOut(BaseModel):
     filter_matches_values: bool
     filter_uses_top_talents: bool
     filter_override_conscious: bool
+    # Проработка цели по 17 пунктам. Прогресс считается на сервере: авто-условия
+    # смотрят в поля цели, и повторять эту логику на клиенте — верный способ
+    # однажды показать «8 из 17» там, где на самом деле семь.
+    start_date: date | None
+    pinned: bool
+    review_rule: str | None
+    review_next_on: date | None
+    review_due: bool
+    checklist_done: int
+    checklist_total: int
+    checklist: list[ChecklistItemOut]
 
 
 class NoteIn(BaseModel):
