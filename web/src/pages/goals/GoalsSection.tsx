@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
 import { api, type BoardFullT } from "../../api/client";
 import { AppIcon } from "../../components/AppIcon";
 import BoardMenu from "../../components/board/BoardMenu";
 import BoardPicker from "../../components/board/BoardPicker";
 import { writeLastBoard } from "../../lib/lastBoard";
-import { BOARD_VIEWS, boardPath } from "../../lib/nav";
+import { BOARD_VIEWS, boardPath, goalPath } from "../../lib/nav";
 
 // Каркас раздела «Цели»: шапка с выбором доски, переключатель вида и сам вид.
 // Экран целей здесь — такой же вид, как доска или календарь: цель и проект
@@ -49,10 +49,13 @@ export default function GoalsSection() {
           <span className="truncate">{title}</span>
           <span className="shrink-0 text-xs text-dim">▾</span>
         </button>
-        {board.data?.goal_title && (
-          <span className="shrink-0 truncate rounded-full border border-line px-2 py-0.5 text-[11px] text-dim">
-            {board.data.goal_title}
-          </span>
+        {/* Бейдж цели — ссылка, а не просто подпись: иначе с доски к её цели
+            (а значит и к проработке) не попасть иначе как через список. */}
+        {board.data?.goal_id && board.data.goal_title && (
+          <Link to={goalPath(board.data.goal_id)}
+            className="shrink-0 truncate rounded-full border border-line px-2 py-0.5 text-[11px] text-dim hover:border-accent/40 hover:text-accent">
+            {board.data.goal_title} ›
+          </Link>
         )}
         {boardId && board.data && (
           <button onClick={() => setMenu(true)} aria-label="Меню доски"

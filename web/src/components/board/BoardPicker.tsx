@@ -5,7 +5,7 @@ import { api, type BoardT, type GoalT } from "../../api/client";
 import { AppIcon } from "../AppIcon";
 import { errText } from "../../lib/errText";
 import { useEscape } from "../../lib/useEscape";
-import { boardPath } from "../../lib/nav";
+import { boardPath, goalPath } from "../../lib/nav";
 
 // Выбор доски: снизу лист на телефоне, окно по центру на десктопе — тот же
 // приём, что у GoalModal. Доски сгруппированы по целям, потому что цель здесь
@@ -68,19 +68,22 @@ export default function BoardPicker({ currentId, onClose }: {
           <Row label="Все задачи" onClick={() => go("/goals/all")} />
         </div>
 
-        {goalList.map((g) => {
-          const own = byGoal(g.id);
-          if (own.length === 0) return null;
-          return (
-            <div key={g.id} className="mt-3">
-              <div className="px-3 pb-1 text-[11px] uppercase tracking-wide text-dim">{g.title}</div>
-              {own.map((b) => (
-                <Row key={b.id} label={b.name} active={b.id === currentId}
-                  onClick={() => go(boardPath(b.id))} />
-              ))}
-            </div>
-          );
-        })}
+        {/* Показываем все цели, а не только те, у которых есть доски: цель без
+            досок иначе была бы недостижима отсюда вовсе. Заголовок ведёт на
+            экран цели — там проработка по 17 пунктам. */}
+        {goalList.map((g) => (
+          <div key={g.id} className="mt-3">
+            <button onClick={() => go(goalPath(g.id))}
+              className="flex w-full items-center gap-2 px-3 pb-1 text-left text-[11px] uppercase tracking-wide text-dim hover:text-accent">
+              <span className="min-w-0 flex-1 truncate">{g.title}</span>
+              <span className="shrink-0 normal-case">{g.checklist_done}/{g.checklist_total} ›</span>
+            </button>
+            {byGoal(g.id).map((b) => (
+              <Row key={b.id} label={b.name} active={b.id === currentId}
+                onClick={() => go(boardPath(b.id))} />
+            ))}
+          </div>
+        ))}
 
         {loose.length > 0 && (
           <div className="mt-3">
