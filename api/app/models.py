@@ -172,6 +172,20 @@ class Goal(Base):
     review_rule: Mapped[str | None] = mapped_column(Text, nullable=True)
     review_next_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
+    # Карточка, которой эта цель ЯВЛЯЕТСЯ. Не путать с Card.goal_id — тот
+    # отвечает на обратный вопрос, какой цели карточка служит. У самой
+    # карточки-цели goal_id пустой.
+    #
+    # Ссылки образуют цикл на уровне схемы, поэтому порядок вставки фиксирован:
+    # сначала карточка, потом цель. nullable на время миграции 0015; после неё
+    # цель без карточки не существует.
+    # use_alter: goals и cards ссылаются друг на друга, и без отдельного
+    # ALTER TABLE SQLAlchemy не может выбрать порядок создания таблиц.
+    card_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("cards.id", ondelete="CASCADE", use_alter=True,
+                   name="fk_goals_card_id"),
+        nullable=True, unique=True)
+
 
 class Task(Base):
     __tablename__ = "tasks"
@@ -325,6 +339,11 @@ class Card(Base):
     # которых в личном планировщике не бывает.
     repeat_rule: Mapped[str | None] = mapped_column(Text, nullable=True)
     repeat_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Какой цели эта карточка СЛУЖИТ. Проставляется, когда карточка рождается
+    # из пункта чек-листа цели; правится вручную для остальных. Заменяет
+    # прежнюю цепочку карточка → колонка → доска → цель, которой больше нет.
+    goal_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("goals.id", ondelete="SET NULL"), nullable=True, index=True)
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -413,3 +432,38 @@ class GoalChecklistItem(Base):
         DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CardChecklist(Base):
+    """Именованный чек-лист карточки — как в Trello: у карточки их сколько
+    угодно, у каждого своё имя и свой процент.
+
+    Заменяет подзадачи (Card.parent_card_id): два похожих механизма рядом —
+    это ровно та путаница, из-за которой раздел и переделывался.
+    """
+    __tablename__ = "card_checklists"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    card_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cards.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChecklistItem(Base):
+    """Пункт чек-листа. Может превратиться в карточку на доске.
+
+    generated_card_id уникален: из одного пункта не должно расти две карточки,
+    иначе связь «пункт ↔ задача» перестаёт быть однозначной. SET NULL, а не
+    CASCADE — удалил задачу, пункт остаётся и снова становится обычным.
+    """
+    __tablename__ = "checklist_items"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    checklist_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("card_checklists.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    done: Mapped[bool] = mapped_column(default=False, server_default="false")
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    generated_card_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("cards.id", ondelete="SET NULL"), nullable=True, unique=True)
