@@ -1,4 +1,5 @@
 import uuid
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -72,7 +73,7 @@ async def download(attachment_id: uuid.UUID, s: AsyncSession = Depends(get_sessi
         headers={
             # filename* с UTF-8 — иначе кириллица в имени превращается в кашу.
             "Content-Disposition":
-                f"{disposition}; filename*=UTF-8''{_quote(attachment.filename)}",
+                f"{disposition}; filename*=UTF-8''{quote(attachment.filename, safe='')}",
             "X-Content-Type-Options": "nosniff",
         },
     )
@@ -88,8 +89,3 @@ async def delete_attachment(
     storage.remove(attachment.storage_key)
     await s.delete(attachment)
     await s.commit()
-
-
-def _quote(name: str) -> str:
-    from urllib.parse import quote
-    return quote(name, safe="")

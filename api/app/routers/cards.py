@@ -233,8 +233,10 @@ async def finish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> 
         await card_events.log(s, c.id, card_events.DONE)
         # На доске без is_done-колонки переносить некуда, но повтор всё равно
         # нужен: иначе повторяющаяся задача на такой доске закрылась бы
-        # навсегда.
-        if c.repeat_rule and col is not None:
+        # навсегда. У подзадачи повтора не бывает: она живёт внутри карточки,
+        # и порождать из неё верхнеуровневую задачу в колонке родителя —
+        # бессмыслица.
+        if c.repeat_rule and col is not None and c.column_id is not None:
             await spawn_repeat(s, c, col)
         await s.commit()
     await s.refresh(c)

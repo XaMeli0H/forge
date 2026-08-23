@@ -130,3 +130,16 @@ async def test_moving_back_out_of_done_does_not_spawn(client):
     await client.post(f"/cards/{card['id']}/move",
                       json={"to_column_id": b["columns"][0]["id"], "to_index": 0})
     assert len(await _column_titles(client, b, 0)) == 1
+
+
+async def test_subtask_with_a_rule_does_not_spawn_a_card(client):
+    """У подзадачи повтора быть не должно: она живёт внутри карточки, и
+    порождать из неё верхнеуровневую задачу в колонке родителя — бессмыслица.
+    Форма правило подзадаче не даёт, но API обязан устоять и без формы."""
+    b = await _board(client)
+    parent = await _card(client, b["columns"][0]["id"], "Родитель")
+    sub = (await client.post("/cards", json={"parent_card_id": parent["id"],
+                                             "title": "Подзадача",
+                                             "repeat_rule": "daily"})).json()
+    await client.post(f"/cards/{sub['id']}/done")
+    assert await _column_titles(client, b, 0) == ["Родитель"]

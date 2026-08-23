@@ -28,10 +28,15 @@ export default function CardModal({ cardId, boardKey, onClose }: {
   const qc = useQueryClient();
   const key = ["card", cardId];
   const card = useQuery({ queryKey: key, queryFn: () => api.get<CardT>(`/cards/${cardId}`) });
+  // Доску подтягиваем, только если её ещё нет в кэше. С доски карточку
+  // открывают поверх уже загруженной доски — лишний запрос там не нужен; из
+  // «Всех задач» кэша нет, и без этого запроса список колонок для кнопки
+  // «Переместить» оказался бы пустым.
+  const cachedBoard = qc.getQueryData<BoardFullT>(boardKey);
   const board = useQuery({
     queryKey: boardKey,
-    queryFn: () => api.get<BoardFullT>(`/boards/${card.data?.board_id}/full`),
-    enabled: false,
+    queryFn: () => api.get<BoardFullT>(`/boards/${card.data!.board_id}/full`),
+    enabled: !cachedBoard && Boolean(card.data?.board_id),
   });
 
   const [title, setTitle] = useState("");
@@ -97,7 +102,7 @@ export default function CardModal({ cardId, boardKey, onClose }: {
   });
 
   const data = card.data;
-  const columns = (qc.getQueryData<BoardFullT>(boardKey) ?? board.data)?.columns ?? [];
+  const columns = (cachedBoard ?? board.data)?.columns ?? [];
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center"
