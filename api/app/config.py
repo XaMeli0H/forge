@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     app_password_hash: str = ""
     session_secret: str = "dev-insecure-change-me"
     cookie_secure: bool = True
+    # Вложения карточек. Каталог монтируется отдельным docker-томом; бэкап
+    # тома описан в README рядом с бэкапом Postgres — том, который никто не
+    # бэкапит, это не хранилище, а потерянные файлы.
+    attachments_dir: str = "./data/attachments"
+    attachment_max_bytes: int = 25 * 1024 * 1024
 
 
 settings = Settings()

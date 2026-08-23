@@ -79,6 +79,24 @@ $ scp forge-dev.dump ubuntu@<IP>:~/forge/
 ```
 (Если restore ругается на несуществующие объекты при --clean — это норм для чистой БД.)
 
+Вложения карточек лежат не в базе, а в томе `attachments` — переносить их надо отдельно:
+```
+$ docker compose cp api:/srv/attachments ./attachments-dev
+$ scp -r attachments-dev ubuntu@<IP>:~/forge/
+```
+На VM:
+```
+# docker compose -f docker-compose.prod.yml cp ./attachments-dev/. api:/srv/attachments
+```
+
+## 6a. Бэкап
+Бэкапить надо **и базу, и том вложений** — по отдельности они бесполезны: база
+будет ссылаться на пропавшие файлы, файлы окажутся без карточек.
+```
+# docker compose -f docker-compose.prod.yml exec -T db pg_dump -U finance -Fc finance > forge-$(date +%F).dump
+# docker compose -f docker-compose.prod.yml cp api:/srv/attachments ./attachments-$(date +%F)
+```
+
 ## 7. Смоук с телефона
 1. Открой `https://<sub>.duckdns.org` — должна быть страница логина.
 2. Войди (APP_USER + пароль). Увидь свои данные.

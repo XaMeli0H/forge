@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import card_events, daytime
 from app.board_view import column_outs, search_cards
 from app.card_ops import (
-    done_column, first_open_column, move_card, next_sort_order, spawn_repeat,
+    card_ids_of_card, done_column, first_open_column, move_card, next_sort_order,
+    purge_attachments, spawn_repeat,
 )
 from app.db import get_session
 from app.models import (
@@ -200,7 +201,10 @@ async def patch_card(
 
 @router.delete("/cards/{card_id}", status_code=204)
 async def delete_card(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> None:
-    await s.delete(await _get_card(s, card_id))
+    card = await _get_card(s, card_id)
+    # Файлы удаляем до карточки: после каскада узнать их ключи будет неоткуда.
+    await purge_attachments(s, await card_ids_of_card(s, card.id))
+    await s.delete(card)
     await s.commit()
 
 

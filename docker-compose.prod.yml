@@ -27,6 +27,11 @@ services:
       # Форсим независимо от .env: БД — сервис db в compose-сети; secure-cookie в проде.
       DATABASE_URL: postgresql+asyncpg://finance:finance@db:5432/finance
       COOKIE_SECURE: "true"
+      ATTACHMENTS_DIR: /srv/attachments
+    # Вложения карточек. Отдельный том, и его надо бэкапить наравне с базой —
+    # том, который никто не бэкапит, это не хранилище, а потерянные файлы
+    # (см. README).
+    volumes: ["attachments_prod:/srv/attachments"]
     # Прод-uvicorn без --reload (в Dockerfile CMD стоит --reload для dev);
     # watcher в проде не нужен и лишний overhead/риск. Переопределяем только
     # здесь, api/Dockerfile не трогаем.
@@ -62,5 +67,6 @@ services:
 
 volumes:
   pgdata_prod:
+  attachments_prod:
   caddy_data:
   caddy_config:

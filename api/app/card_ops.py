@@ -10,9 +10,9 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import card_events, daytime
+from app import card_events, daytime, storage
 from app.board_order import move_across, move_within
-from app.models import BoardColumn, Card, CardLabel
+from app.models import BoardColumn, Card, CardAttachment, CardLabel
 from app.recurrence import next_due
 
 
@@ -138,3 +138,39 @@ async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
 
     await s.commit()
     return affected
+
+
+async def _with_subtasks(s: AsyncSession, top_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+    if not top_ids:
+        return []
+    subs = list(await s.scalars(select(Card.id).where(Card.parent_card_id.in_(top_ids))))
+    return top_ids + subs
+
+
+async def card_ids_of_column(s: AsyncSession, column_id: uuid.UUID) -> list[uuid.UUID]:
+    return await _with_subtasks(s, list(await s.scalars(
+        select(Card.id).where(Card.column_id == column_id))))
+
+
+async def card_ids_of_board(s: AsyncSession, board_id: uuid.UUID) -> list[uuid.UUID]:
+    return await _with_subtasks(s, list(await s.scalars(
+        select(Card.id).join(BoardColumn, BoardColumn.id == Card.column_id)
+        .where(BoardColumn.board_id == board_id))))
+
+
+async def card_ids_of_card(s: AsyncSession, card_id: uuid.UUID) -> list[uuid.UUID]:
+    return await _with_subtasks(s, [card_id])
+
+
+async def purge_attachments(s: AsyncSession, card_ids: list[uuid.UUID]) -> None:
+    """Удалить файлы вложений перечисленных карточек.
+
+    Записи в card_attachments уедут каскадом вместе с карточкой, а файлы на
+    диске — нет: без этой уборки удаление доски тихо оставляло бы гигабайты
+    сирот, на которые уже никто никогда не сошлётся.
+    """
+    if not card_ids:
+        return
+    for key in await s.scalars(
+            select(CardAttachment.storage_key).where(CardAttachment.card_id.in_(card_ids))):
+        storage.remove(key)

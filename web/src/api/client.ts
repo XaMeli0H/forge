@@ -110,6 +110,10 @@ export type CardEventT = {
   id: string; kind: string; payload: Record<string, string | null>; created_at: string;
 };
 export type CardActivityT = { comments: CommentT[]; events: CardEventT[] };
+export type AttachmentT = {
+  id: string; card_id: string; filename: string; mime: string;
+  size_bytes: number; created_at: string;
+};
 export type SubtaskT = {
   id: string; title: string; done: boolean; due_date: string | null;
   priority: string; sort_order: number;

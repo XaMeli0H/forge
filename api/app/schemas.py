@@ -555,3 +555,13 @@ class CardActivityOut(BaseModel):
     от новых к старым (там интересно последнее)."""
     comments: list[CommentOut]
     events: list[CardEventOut]
+
+
+class AttachmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    card_id: uuid.UUID
+    filename: str
+    mime: str
+    size_bytes: int
+    created_at: datetime

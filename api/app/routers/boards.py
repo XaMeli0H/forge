@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import daytime
 from app.board_order import move_within
 from app.board_view import board_out, column_outs, live_columns
+from app.card_ops import card_ids_of_board, card_ids_of_column, purge_attachments
 from app.db import get_session
 from app.models import Board, BoardColumn, Goal
 from app.schemas import (
@@ -115,7 +116,10 @@ async def patch_board(
 
 @router.delete("/boards/{board_id}", status_code=204)
 async def delete_board(board_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> None:
-    await s.delete(await _get_board(s, board_id))
+    b = await _get_board(s, board_id)
+    # Карточки уедут каскадом, а файлы на диске — нет: собираем ключи заранее.
+    await purge_attachments(s, await card_ids_of_board(s, b.id))
+    await s.delete(b)
     await s.commit()
 
 
@@ -172,5 +176,7 @@ async def move_column(
 
 @router.delete("/columns/{column_id}", status_code=204)
 async def delete_column(column_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> None:
-    await s.delete(await _get_column(s, column_id))
+    col = await _get_column(s, column_id)
+    await purge_attachments(s, await card_ids_of_column(s, col.id))
+    await s.delete(col)
     await s.commit()

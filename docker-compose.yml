@@ -17,8 +17,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://finance:finance@db:5432/finance
       FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
       COOKIE_SECURE: "false"
+      ATTACHMENTS_DIR: /srv/attachments
     ports: ["8000:8000"]
-    volumes: ["./api:/srv/api", "/srv/api/.venv"]
+    volumes: ["./api:/srv/api", "/srv/api/.venv", "attachments:/srv/attachments"]
     depends_on:
       db: {condition: service_healthy}
   web:
@@ -30,3 +31,4 @@ services:
 
 volumes:
   pgdata:
+  attachments:

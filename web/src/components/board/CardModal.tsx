@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/
 import { api, type BoardFullT, type CardT } from "../../api/client";
 import { errText } from "../../lib/errText";
 import CardActivity from "./CardActivity";
+import CardAttachments from "./CardAttachments";
 import LabelPicker from "./LabelPicker";
 import RepeatPicker from "./RepeatPicker";
 import SubtaskList from "./SubtaskList";
@@ -154,6 +155,10 @@ export default function CardModal({ cardId, boardKey, onClose }: {
               )}
               <LabelPicker card={data} onChanged={applyCard} />
               {data.parent_card_id === null && <SubtaskList card={data} onChanged={applyCard} />}
+              <CardAttachments cardId={cardId} onChanged={() => {
+                qc.invalidateQueries({ queryKey: key });
+                refreshBoard();
+              }} />
               <CardActivity cardId={cardId} onCommented={() => {
                 qc.invalidateQueries({ queryKey: key });
                 refreshBoard();
