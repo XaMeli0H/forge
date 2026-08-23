@@ -404,6 +404,9 @@ class CardBriefOut(BaseModel):
     priority: str
     done: bool
     sort_order: int
+    # Повторяющуюся карточку иначе не отличить от обычной, а это меняет смысл
+    # её закрытия: она вернётся.
+    repeats: bool
     labels: list[LabelOut]
     subtask_done: int
     subtask_total: int
@@ -440,6 +443,8 @@ class CardIn(BaseModel):
     priority: str = "none"
     start_date: date | None = None
     due_date: date | None = None
+    repeat_rule: str | None = None
+    repeat_until: date | None = None
 
 
 class CardPatch(BaseModel):

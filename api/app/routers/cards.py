@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import card_events, daytime
 from app.board_view import column_outs, search_cards
-from app.card_ops import done_column, first_open_column, move_card, next_sort_order
+from app.card_ops import (
+    done_column, first_open_column, move_card, next_sort_order, spawn_repeat,
+)
 from app.db import get_session
 from app.models import (
     Board, BoardColumn, Card, CardAttachment, CardComment, CardEvent, CardLabel, Goal, Label,
@@ -116,6 +118,7 @@ async def create_card(body: CardIn, s: AsyncSession = Depends(get_session)) -> d
     c = Card(column_id=body.column_id, parent_card_id=body.parent_card_id, title=title,
              description=body.description, priority=body.priority,
              start_date=body.start_date, due_date=body.due_date, sort_order=order,
+             repeat_rule=body.repeat_rule, repeat_until=body.repeat_until,
              done=done, done_at=daytime.now() if done else None)
     s.add(c)
     await s.flush()
@@ -224,6 +227,11 @@ async def finish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> 
     elif not c.done:
         c.done, c.done_at = True, daytime.now()
         await card_events.log(s, c.id, card_events.DONE)
+        # На доске без is_done-колонки переносить некуда, но повтор всё равно
+        # нужен: иначе повторяющаяся задача на такой доске закрылась бы
+        # навсегда.
+        if c.repeat_rule and col is not None:
+            await spawn_repeat(s, c, col)
         await s.commit()
     await s.refresh(c)
     return await _card_out(s, c)

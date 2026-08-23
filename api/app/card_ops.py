@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import card_events, daytime
 from app.board_order import move_across, move_within
-from app.models import BoardColumn, Card
+from app.models import BoardColumn, Card, CardLabel
+from app.recurrence import next_due
 
 
 async def column_card_ids(s: AsyncSession, column_id: uuid.UUID) -> list[uuid.UUID]:
@@ -57,6 +58,46 @@ async def first_open_column(s: AsyncSession, board_id: uuid.UUID) -> BoardColumn
     )
 
 
+async def spawn_repeat(s: AsyncSession, card: Card, column: BoardColumn) -> Card | None:
+    """Породить следующий повтор закрытой карточки в исходной колонке.
+
+    Копируются заголовок, описание, приоритет, метки и подзадачи —
+    несделанными: это новое выполнение, а не продолжение старого.
+    Комментарии, вложения и журнал не копируются: они принадлежат конкретному
+    выполнению, и тащить их в каждую копию значит хоронить новое в старом.
+    """
+    today = daytime.today()
+    due = next_due(card.repeat_rule, card.due_date, today)
+    if due is None:
+        return None
+    if card.repeat_until is not None and due > card.repeat_until:
+        return None
+
+    fresh = Card(
+        column_id=column.id, title=card.title, description=card.description,
+        priority=card.priority, due_date=due, repeat_rule=card.repeat_rule,
+        repeat_until=card.repeat_until,
+        sort_order=await next_sort_order(s, column_id=column.id))
+    # Дату начала сдвигаем на тот же промежуток, что и срок: «начать за три
+    # дня до» должно оставаться «за три дня до» и в следующем повторе.
+    if card.start_date is not None and card.due_date is not None:
+        fresh.start_date = due - (card.due_date - card.start_date)
+    s.add(fresh)
+    await s.flush()
+
+    for label_id in await s.scalars(
+            select(CardLabel.label_id).where(CardLabel.card_id == card.id)):
+        s.add(CardLabel(card_id=fresh.id, label_id=label_id))
+    subtasks = list(await s.scalars(
+        select(Card).where(Card.parent_card_id == card.id, Card.archived_at.is_(None))
+        .order_by(Card.sort_order, Card.created_at)))
+    for i, sub in enumerate(subtasks):
+        s.add(Card(parent_card_id=fresh.id, title=sub.title, description=sub.description,
+                   priority=sub.priority, sort_order=i))
+    await card_events.log(s, fresh.id, card_events.CREATED, column=column.name)
+    return fresh
+
+
 async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
                     to_index: int) -> list[BoardColumn]:
     """Перенести карточку и перенумеровать затронутые колонки.
@@ -90,6 +131,10 @@ async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
         card.done_at = daytime.now() if to_column.is_done else None
         await card_events.log(
             s, card.id, card_events.DONE if to_column.is_done else card_events.UNDONE)
+        # Повтор порождается только при закрытии: возврат карточки из
+        # «Готово» — это отмена, а не ещё одно выполнение.
+        if to_column.is_done and card.repeat_rule:
+            await spawn_repeat(s, card, src)
 
     await s.commit()
     return affected

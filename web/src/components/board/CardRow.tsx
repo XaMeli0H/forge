@@ -45,6 +45,7 @@ export default function CardRow({ card, showPath = true, onOpen }: {
           {card.subtask_total > 0 && <span>{card.subtask_done}/{card.subtask_total}</span>}
           {card.comment_count > 0 && <span>💬 {card.comment_count}</span>}
           {card.attachment_count > 0 && <span>📎 {card.attachment_count}</span>}
+          {card.repeats && <span title="повторяется">↻</span>}
         </div>
       </div>
     </button>

@@ -82,7 +82,7 @@ export type LabelT = { id: string; name: string; color: string };
 export type CardBriefT = {
   id: string; column_id: string | null; title: string;
   due_date: string | null; start_date: string | null; priority: string;
-  done: boolean; sort_order: number; labels: LabelT[];
+  done: boolean; sort_order: number; repeats: boolean; labels: LabelT[];
   subtask_done: number; subtask_total: number;
   comment_count: number; attachment_count: number;
 };

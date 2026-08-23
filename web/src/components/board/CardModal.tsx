@@ -4,6 +4,7 @@ import { api, type BoardFullT, type CardT } from "../../api/client";
 import { errText } from "../../lib/errText";
 import CardActivity from "./CardActivity";
 import LabelPicker from "./LabelPicker";
+import RepeatPicker from "./RepeatPicker";
 import SubtaskList from "./SubtaskList";
 
 // Карточка целиком. Правки уходят по «Сохранить», а не по каждому нажатию
@@ -37,6 +38,8 @@ export default function CardModal({ cardId, boardKey, onClose }: {
   const [priority, setPriority] = useState("none");
   const [dueDate, setDueDate] = useState("");
   const [startDate, setStartDate] = useState("");
+  const [repeatRule, setRepeatRule] = useState<string | null>(null);
+  const [repeatUntil, setRepeatUntil] = useState("");
   const [err, setErr] = useState("");
   const [loaded, setLoaded] = useState(false);
 
@@ -49,6 +52,8 @@ export default function CardModal({ cardId, boardKey, onClose }: {
       setPriority(card.data.priority);
       setDueDate(card.data.due_date ?? "");
       setStartDate(card.data.start_date ?? "");
+      setRepeatRule(card.data.repeat_rule);
+      setRepeatUntil(card.data.repeat_until ?? "");
       setLoaded(true);
     }
   }, [card.data, loaded]);
@@ -61,6 +66,7 @@ export default function CardModal({ cardId, boardKey, onClose }: {
     mutationFn: () => api.patch<CardT>(`/cards/${cardId}`, {
       title: title.trim(), description, priority,
       due_date: dueDate || null, start_date: startDate || null,
+      repeat_rule: repeatRule, repeat_until: repeatUntil || null,
     }),
     onSuccess: (fresh) => { applyCard(fresh); onClose(); }, onError: fail,
   });
@@ -142,6 +148,10 @@ export default function CardModal({ cardId, boardKey, onClose }: {
                 </div>
               </div>
 
+              {data.parent_card_id === null && (
+                <RepeatPicker rule={repeatRule} until={repeatUntil}
+                  onChange={(r, u) => { setRepeatRule(r); setRepeatUntil(u); }} />
+              )}
               <LabelPicker card={data} onChanged={applyCard} />
               {data.parent_card_id === null && <SubtaskList card={data} onChanged={applyCard} />}
               <CardActivity cardId={cardId} onCommented={() => {

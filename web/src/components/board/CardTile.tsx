@@ -28,10 +28,11 @@ export function CardBody({ card }: { card: CardBriefT }) {
       )}
       {card.comment_count > 0 && <span className="text-dim">💬 {card.comment_count}</span>}
       {card.attachment_count > 0 && <span className="text-dim">📎 {card.attachment_count}</span>}
+      {card.repeats && <span className="text-dim" title="повторяется">↻</span>}
     </>
   );
   const hasBadges = card.due_date || card.subtask_total > 0
-    || card.comment_count > 0 || card.attachment_count > 0;
+    || card.comment_count > 0 || card.attachment_count > 0 || card.repeats;
 
   return (
     <div className="flex gap-2">
