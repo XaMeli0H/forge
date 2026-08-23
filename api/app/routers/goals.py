@@ -71,7 +71,7 @@ async def _checklist_rows(s: AsyncSession, goal_ids: set[uuid.UUID]) -> dict:
 
 
 def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date,
-         checklist: dict | None = None) -> dict:
+         checklist: dict | None = None, metric_title: str | None = None) -> dict:
     # Привязанная копилка — источник правды по накопленному; saved_minor у такой
     # цели остаётся в БД, но наружу не показывается.
     name, saved = None, g.saved_minor
@@ -102,6 +102,7 @@ def _out(g: Goal, pockets: dict[uuid.UUID, tuple[str, int]], today: date,
         "filter_matches_values": g.filter_matches_values,
         "filter_uses_top_talents": g.filter_uses_top_talents,
         "filter_override_conscious": g.filter_override_conscious,
+        "metric_id": g.metric_id, "metric_title": metric_title,
         **_checklist_out(g, checklist or {}, today),
     }
 
@@ -128,10 +129,19 @@ def _checklist_out(g: Goal, rows: dict, today: date) -> dict:
     }
 
 
+async def _metric_titles(s: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """Названия привязанных метрик — одним запросом на весь список целей."""
+    if not ids:
+        return {}
+    rows = (await s.execute(select(Metric.id, Metric.title).where(Metric.id.in_(ids)))).all()
+    return {r[0]: r[1] for r in rows}
+
+
 async def _one(s: AsyncSession, g: Goal) -> dict:
     pockets = await _pocket_state(s, {g.pocket_id} if g.pocket_id else set())
     rows = (await _checklist_rows(s, {g.id})).get(g.id, {})
-    return _out(g, pockets, daytime.today(), rows)
+    titles = await _metric_titles(s, {g.metric_id} if g.metric_id else set())
+    return _out(g, pockets, daytime.today(), rows, titles.get(g.metric_id))
 
 
 @router.get("", response_model=list[GoalOut])
@@ -141,8 +151,10 @@ async def list_goals(s: AsyncSession = Depends(get_session)) -> list[dict]:
     ))
     pockets = await _pocket_state(s, {g.pocket_id for g in goals if g.pocket_id})
     rows = await _checklist_rows(s, {g.id for g in goals})
+    titles = await _metric_titles(s, {g.metric_id for g in goals if g.metric_id})
     today = daytime.today()
-    return [_out(g, pockets, today, rows.get(g.id, {})) for g in goals]
+    return [_out(g, pockets, today, rows.get(g.id, {}), titles.get(g.metric_id))
+            for g in goals]
 
 
 @router.post("", response_model=GoalOut, status_code=201)

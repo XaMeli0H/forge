@@ -283,6 +283,10 @@ class GoalOut(BaseModel):
     filter_matches_values: bool
     filter_uses_top_talents: bool
     filter_override_conscious: bool
+    # Привязанная метрика: экран цели показывает её счёт, и ею же отмечается
+    # пункт «Measurable» в проработке.
+    metric_id: uuid.UUID | None
+    metric_title: str | None
     # Проработка цели по 17 пунктам. Прогресс считается на сервере: авто-условия
     # смотрят в поля цели, и повторять эту логику на клиенте — верный способ
     # однажды показать «8 из 17» там, где на самом деле семь.
@@ -362,11 +366,28 @@ class MerchantRuleOut(BaseModel):
     created_at: datetime
 
 
+class MetricIn(BaseModel):
+    """Ручная метрика. Значения приходят строками, как и в MetricPatch:
+    Numeric(18,4) в БД, и float по дороге терял бы точность."""
+    title: str
+    unit: str = ""
+    direction: str = "higher_wins"
+    rival_kind: str = "target"
+    rival_label: str = ""
+    rival_value: str | None = None
+    my_value: str | None = None
+
+
 class MetricPatch(BaseModel):
     title: str | None = None
     my_value: str | None = None
     rival_label: str | None = None
     rival_value: str | None = None
+    # Только для ручных метрик: у авто-метрики единицу и направление задаёт
+    # её расчёт, и правка сделала бы карточку враньём.
+    unit: str | None = None
+    direction: str | None = None
+    is_active: bool | None = None
 
 
 # --- Канбан-доски -----------------------------------------------------------
