@@ -448,3 +448,70 @@ class ColumnOut(BaseModel):
 
 class BoardFullOut(BoardOut):
     columns: list[ColumnOut]
+
+
+class CardIn(BaseModel):
+    # Ровно одно из двух — карточка либо стоит в колонке, либо является
+    # подзадачей; проверяется в роутере, чтобы вернуть внятный текст.
+    column_id: uuid.UUID | None = None
+    parent_card_id: uuid.UUID | None = None
+    title: str
+    description: str = ""
+    priority: str = "none"
+    start_date: date | None = None
+    due_date: date | None = None
+
+
+class CardPatch(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    priority: str | None = None
+    start_date: date | None = None
+    due_date: date | None = None
+    repeat_rule: str | None = None
+    repeat_until: date | None = None
+    archived: bool | None = None
+
+
+class CardMoveIn(BaseModel):
+    to_column_id: uuid.UUID
+    to_index: int
+
+
+class SubtaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    title: str
+    done: bool
+    due_date: date | None
+    priority: str
+    sort_order: int
+
+
+class CardOut(BaseModel):
+    id: uuid.UUID
+    column_id: uuid.UUID | None
+    parent_card_id: uuid.UUID | None
+    # Цель не хранится на карточке — выводится по цепочке
+    # карточка → колонка → доска → цель; здесь она уже развёрнута для UI.
+    board_id: uuid.UUID | None
+    board_name: str | None
+    goal_id: uuid.UUID | None
+    goal_title: str | None
+    title: str
+    description: str
+    priority: str
+    start_date: date | None
+    due_date: date | None
+    done: bool
+    done_at: datetime | None
+    sort_order: int
+    repeat_rule: str | None
+    repeat_until: date | None
+    archived: bool
+    labels: list[LabelOut]
+    subtasks: list[SubtaskOut]
+    comment_count: int
+    attachment_count: int
+    created_at: datetime
+    updated_at: datetime
