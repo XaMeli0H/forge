@@ -62,9 +62,12 @@ export default function CardTile({ card, onOpen }: { card: CardBriefT; onOpen: (
       style={{ transform: CSS.Translate.toString(transform), transition }}
       // Оригинал прячем, пока карточка «в руке»: сама она едет в DragOverlay,
       // иначе на экране было бы две одинаковые карточки.
-      className={`rounded-xl border border-line bg-srf p-2.5 ${isDragging ? "opacity-0" : ""}`}
-      {...attributes} {...listeners}>
-      <button onClick={onOpen} className="w-full text-left">
+      className={`rounded-xl border border-line bg-srf p-2.5 ${isDragging ? "opacity-0" : ""}`}>
+      {/* Атрибуты перетаскивания висят на самой кнопке, а не на обёртке:
+          dnd-kit ставит role="button", и на <div> вокруг <button> это давало
+          кнопку внутри кнопки — экранный диктор читает такое как один
+          непонятный элемент, а часть браузеров теряет на нём тап. */}
+      <button onClick={onOpen} className="w-full text-left" {...attributes} {...listeners}>
         <CardBody card={card} />
       </button>
     </div>
