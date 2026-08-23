@@ -537,8 +537,10 @@ class ChecklistOut(BaseModel):
 class CardOut(BaseModel):
     id: uuid.UUID
     column_id: uuid.UUID
-    # Какой цели служит карточка, и является ли она целью сама.
+    # goal_id — какой цели карточка служит; own_goal_id — какой целью она
+    # является. Разные вопросы, поэтому разные поля.
     goal_id: uuid.UUID | None
+    own_goal_id: uuid.UUID | None
     is_goal: bool
     board_id: uuid.UUID | None
     board_name: str | None

@@ -123,3 +123,12 @@ async def test_goal_on_a_clean_base_creates_the_first_board(client):
     assert len(boards) == 1
     card = (await client.get(f"/cards/{g['card_id']}")).json()
     assert card["board_name"] == boards[0]["name"]
+
+
+async def test_card_carries_its_own_goal_id(client):
+    """Карточке-цели нужен id её цели: goal_id отвечает на другой вопрос —
+    какой цели карточка служит."""
+    await _board(client)
+    g = await _goal(client)
+    card = (await client.get(f"/cards/{g['card_id']}")).json()
+    assert card["own_goal_id"] == g["id"] and card["goal_id"] is None

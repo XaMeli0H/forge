@@ -6,7 +6,7 @@ import { AppIcon } from "../AppIcon";
 import GoalModal from "../GoalModal";
 import { errText } from "../../lib/errText";
 import { useEscape } from "../../lib/useEscape";
-import { boardPath, goalPath } from "../../lib/nav";
+import { boardPath, cardPath } from "../../lib/nav";
 
 // Выбор доски: снизу лист на телефоне, окно по центру на десктопе — тот же
 // приём, что у GoalModal. Доски сгруппированы по целям, потому что цель здесь
@@ -75,10 +75,10 @@ export default function BoardPicker({ currentId, onClose }: {
             экран цели — там проработка по 17 пунктам. */}
         {goalList.map((g) => (
           <div key={g.id} className="mt-3">
-            <button onClick={() => go(goalPath(g.id))}
+            <button onClick={() => go(cardPath(g.card_id ?? ""))}
               className="flex w-full items-center gap-2 px-3 pb-1 text-left text-[11px] uppercase tracking-wide text-dim hover:text-accent">
               <span className="min-w-0 flex-1 truncate">{g.title}</span>
-              <span className="shrink-0 normal-case">{g.checklist_done}/{g.checklist_total} ›</span>
+              <span className="shrink-0 normal-case">{g.effectiveness_done}/{g.effectiveness_total} ›</span>
             </button>
             {byGoal(g.id).map((b) => (
               <Row key={b.id} label={b.name} active={b.id === currentId}

@@ -7,7 +7,8 @@ import CardActivity from "./CardActivity";
 import CardAttachments from "./CardAttachments";
 import LabelPicker from "./LabelPicker";
 import RepeatPicker from "./RepeatPicker";
-import SubtaskList from "./SubtaskList";
+import CardChecklists from "./CardChecklists";
+import CardGoalSection from "./CardGoalSection";
 
 // Карточка целиком. Правки уходят по «Сохранить», а не по каждому нажатию
 // клавиши: через Tailscale запрос на символ превратился бы в лаг набора.
@@ -156,12 +157,15 @@ export default function CardModal({ cardId, boardKey, onClose }: {
                 </div>
               </div>
 
-              {data.parent_card_id === null && (
+              {(
                 <RepeatPicker rule={repeatRule} until={repeatUntil}
                   onChange={(r, u) => { setRepeatRule(r); setRepeatUntil(u); }} />
               )}
               <LabelPicker card={data} onChanged={applyCard} />
-              {data.parent_card_id === null && <SubtaskList card={data} onChanged={applyCard} />}
+              {/* Целевая часть — только у карточки-цели: у задачи её нет вовсе. */}
+              {data.own_goal_id && <CardGoalSection goalId={data.own_goal_id} />}
+              <CardChecklists card={data}
+                onChanged={async () => applyCard(await api.get<CardT>(`/cards/${cardId}`))} />
               <CardAttachments cardId={cardId} onChanged={() => {
                 qc.invalidateQueries({ queryKey: key });
                 refreshBoard();

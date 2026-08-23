@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, type GoalT } from "../api/client";
 import { errText } from "../lib/errText";
-import { goalPath } from "../lib/nav";
+import { cardPath } from "../lib/nav";
 import { localDay } from "../lib/dueDate";
 import { useState } from "react";
 
@@ -31,7 +31,7 @@ export default function GoalReviews({ goals }: { goals: GoalT[] }) {
           <div key={g.id}
             className={`flex items-center gap-2 rounded-xl border bg-srf px-4 py-3 ${
               overdue ? "border-neg/50" : "border-line"}`}>
-            <Link to={goalPath(g.id)} className="min-w-0 flex-1">
+            <Link to={cardPath(g.card_id ?? "")} className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">
                 Пора свериться по цели «{g.title}»
               </span>

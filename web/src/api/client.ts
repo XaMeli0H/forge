@@ -23,7 +23,17 @@ export type Investment = {
   value_minor: number; price_source: string; last_priced_at: string | null;
   alert_price_minor: number | null; is_active: boolean; note: string;
 };
-export type ChecklistItemT = { key: string; done: boolean; note: string };
+// Пункт проработки цели: один из 17, задаёт эффективность.
+export type GoalChecklistItemT = { key: string; done: boolean; note: string };
+// Пункт свободного чек-листа карточки — как в Trello.
+export type ChecklistItemT = {
+  id: string; text: string; done: boolean; sort_order: number;
+  generated_card_id: string | null;
+};
+export type ChecklistT = {
+  id: string; name: string; sort_order: number;
+  done: number; total: number; items: ChecklistItemT[];
+};
 export type GoalT = {
   id: string; title: string; target_minor: number | null; currency: string;
   due_date: string | null; pocket_id: string | null; pocket_name: string | null;
@@ -41,7 +51,10 @@ export type GoalT = {
   metric_id: string | null; metric_title: string | null;
   start_date: string | null; pinned: boolean;
   review_rule: string | null; review_next_on: string | null; review_due: boolean;
-  checklist_done: number; checklist_total: number; checklist: ChecklistItemT[];
+  // Эффективность цели = качество её заполнения по 17 пунктам.
+  card_id: string | null;
+  effectiveness_done: number; effectiveness_total: number; effectiveness_pct: number;
+  effectiveness: GoalChecklistItemT[];
 };
 export type NoteT = {
   id: string; title: string; body: string; created_at: string; updated_at: string;
@@ -88,11 +101,13 @@ export type MerchantRuleT = {
 // не хранится — она выводится по цепочке и приезжает уже развёрнутой в CardT.
 export type LabelT = { id: string; name: string; color: string };
 export type CardBriefT = {
-  id: string; column_id: string | null; title: string;
+  id: string; column_id: string; title: string;
   due_date: string | null; start_date: string | null; priority: string;
   done: boolean; sort_order: number; repeats: boolean; labels: LabelT[];
-  subtask_done: number; subtask_total: number;
+  checklist_done: number; checklist_total: number;
   comment_count: number; attachment_count: number;
+  // Какой цели карточка служит, является ли она целью сама и её эффективность.
+  goal_id: string | null; is_goal: boolean; effectiveness_pct: number | null;
 };
 export type ColumnT = {
   id: string; board_id: string; name: string; color: string; sort_order: number;
@@ -108,7 +123,7 @@ export type BoardFullT = BoardT & { columns: ColumnT[] };
 // колонка. Без него в общем списке непонятно, откуда карточка взялась.
 export type CardSearchT = CardBriefT & {
   board_id: string; board_name: string;
-  goal_id: string | null; goal_title: string | null;
+  goal_title: string | null;
   column_name: string; archived: boolean;
 };
 export type CommentT = {
@@ -122,19 +137,18 @@ export type AttachmentT = {
   id: string; card_id: string; filename: string; mime: string;
   size_bytes: number; created_at: string;
 };
-export type SubtaskT = {
-  id: string; title: string; done: boolean; due_date: string | null;
-  priority: string; sort_order: number;
-};
 export type CardT = {
-  id: string; column_id: string | null; parent_card_id: string | null;
+  id: string; column_id: string;
+  // goal_id — какой цели карточка служит; own_goal_id — какой целью она
+  // является. Разные вопросы, поэтому разные поля.
+  goal_id: string | null; own_goal_id: string | null; is_goal: boolean;
   board_id: string | null; board_name: string | null;
-  goal_id: string | null; goal_title: string | null;
+  goal_title: string | null;
   title: string; description: string; priority: string;
   start_date: string | null; due_date: string | null;
   done: boolean; done_at: string | null; sort_order: number;
   repeat_rule: string | null; repeat_until: string | null; archived: boolean;
-  labels: LabelT[]; subtasks: SubtaskT[];
+  labels: LabelT[]; checklists: ChecklistT[];
   comment_count: number; attachment_count: number;
   created_at: string; updated_at: string;
 };

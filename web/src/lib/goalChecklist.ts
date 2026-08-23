@@ -8,7 +8,7 @@
 //
 // Порядок и группировка — как на доске, из которой чек-лист перенесён.
 
-import type { ChecklistItemT } from "../api/client";
+import type { GoalChecklistItemT } from "../api/client";
 
 export type ChecklistKind = "auto" | "reflect";
 export type ChecklistGroup = "formulation" | "effectiveness" | "planning";
@@ -258,7 +258,7 @@ export function checklistGroups(): { group: ChecklistGroup; items: ChecklistDef[
  * Ключ, которого фронт не знает (сервер новее), пропускаем молча — падать
  * посреди прохода из-за незнакомого пункта хуже, чем его не показать.
  */
-export function remainingSteps(checklist: ChecklistItemT[]): ChecklistDef[] {
+export function remainingSteps(checklist: GoalChecklistItemT[]): ChecklistDef[] {
   const done = new Set(checklist.filter((i) => i.done).map((i) => i.key));
   return CHECKLIST.filter((d) => !done.has(d.key));
 }

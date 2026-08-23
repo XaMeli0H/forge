@@ -21,9 +21,9 @@ export function CardBody({ card }: { card: CardBriefT }) {
       {card.due_date && (
         <span className={overdue ? "text-neg" : "text-dim"}>{dueLabel(card.due_date)}</span>
       )}
-      {card.subtask_total > 0 && (
-        <span className={card.subtask_done === card.subtask_total ? "text-accent" : "text-dim"}>
-          {card.subtask_done}/{card.subtask_total}
+      {card.checklist_total > 0 && (
+        <span className={card.checklist_done === card.checklist_total ? "text-accent" : "text-dim"}>
+          {card.checklist_done}/{card.checklist_total}
         </span>
       )}
       {card.comment_count > 0 && <span className="text-dim">💬 {card.comment_count}</span>}
@@ -31,7 +31,7 @@ export function CardBody({ card }: { card: CardBriefT }) {
       {card.repeats && <span className="text-dim" title="повторяется">↻</span>}
     </>
   );
-  const hasBadges = card.due_date || card.subtask_total > 0
+  const hasBadges = card.due_date || card.checklist_total > 0
     || card.comment_count > 0 || card.attachment_count > 0 || card.repeats;
 
   return (
@@ -47,7 +47,20 @@ export function CardBody({ card }: { card: CardBriefT }) {
             ))}
           </div>
         )}
-        <div className={`text-sm ${card.done ? "text-dim line-through" : ""}`}>{card.title}</div>
+        <div className="flex items-start gap-1.5">
+          <span className={`min-w-0 flex-1 text-sm ${card.done ? "text-dim line-through" : ""}`}>
+            {card.title}
+          </span>
+          {/* Процент эффективности прямо на карточке: сразу видно, какая цель
+              сырая, не заходя внутрь. */}
+          {card.is_goal && card.effectiveness_pct !== null && (
+            <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+              card.effectiveness_pct >= 70
+                ? "bg-accent-dim text-accent" : "border border-line text-dim"}`}>
+              {card.effectiveness_pct}%
+            </span>
+          )}
+        </div>
         {hasBadges && <div className="mt-1 flex flex-wrap gap-2 text-xs">{badges}</div>}
       </div>
     </div>

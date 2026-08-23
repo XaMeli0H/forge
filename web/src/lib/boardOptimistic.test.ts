@@ -4,9 +4,11 @@ import { applyCardMove, mergeColumns } from "./boardOptimistic";
 
 function card(id: string, done = false): CardBriefT {
   return {
-    id, column_id: null, title: id, due_date: null, start_date: null, priority: "none",
-    done, sort_order: 0, repeats: false, labels: [], subtask_done: 0, subtask_total: 0,
+    id, column_id: "", title: id, due_date: null, start_date: null, priority: "none",
+    done, sort_order: 0, repeats: false, labels: [],
+    checklist_done: 0, checklist_total: 0,
     comment_count: 0, attachment_count: 0,
+    goal_id: null, is_goal: false, effectiveness_pct: null,
   };
 }
 

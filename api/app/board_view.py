@@ -259,6 +259,7 @@ async def card_out(s: AsyncSession, card: Card) -> dict:
         "archived": card.archived_at is not None,
         "labels": labels, "checklists": checklists,
         "goal_id": card.goal_id,
+        "own_goal_id": own_goal.id if own_goal else None,
         "is_goal": own_goal is not None,
         "comment_count": int(comments or 0), "attachment_count": int(attachments or 0),
         "created_at": card.created_at, "updated_at": card.updated_at,

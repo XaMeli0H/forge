@@ -38,10 +38,10 @@ export function boardPath(boardId: string, view: string = ""): string {
   return `/goals/b/${boardId}${view}`;
 }
 
-// Экран цели. Отдельный маршрут, а не модалка: семнадцать пунктов проработки
-// с абзацем текста каждый во всплывающее окно не помещаются по-человечески.
-export function goalPath(goalId: string): string {
-  return `/goals/g/${goalId}`;
+// Ссылка на карточку. Доска в адресе не участвует: карточку могли перетащить
+// на другую, а ссылка должна пережить переезд — доску находит сам экран.
+export function cardPath(cardId: string): string {
+  return `/goals/card/${cardId}`;
 }
 
 // Старые адреса финансовых экранов — приложение стоит на телефонах как PWA
@@ -57,6 +57,8 @@ export const LEGACY_REDIRECTS: Record<string, string> = {
   "/calibrate": "/finance/calibrate",
   // «Задачи» переехали в доску «Входящие» внутри «Целей».
   "/tasks": "/goals",
+  // Экран цели и список целей исчезли: цели теперь карточки на доске.
+  "/goals/goals": "/goals",
 };
 
 export function isTabActive(to: string, pathname: string): boolean {

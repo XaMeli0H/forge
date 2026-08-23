@@ -24,6 +24,9 @@ export default function CardRow({ card, showPath = true, onOpen }: {
           <span className={`min-w-0 flex-1 text-sm ${card.done ? "text-dim line-through" : ""}`}>
             {card.title}
           </span>
+          {card.is_goal && card.effectiveness_pct !== null && (
+            <span className="shrink-0 text-xs text-accent">{card.effectiveness_pct}%</span>
+          )}
           {card.due_date && (
             <span className={`shrink-0 text-xs ${overdue ? "text-neg" : "text-dim"}`}>
               {dueLabel(card.due_date)}
@@ -42,7 +45,7 @@ export default function CardRow({ card, showPath = true, onOpen }: {
               {card.goal_title ? `${card.goal_title} · ` : ""}{card.board_name} · {card.column_name}
             </span>
           )}
-          {card.subtask_total > 0 && <span>{card.subtask_done}/{card.subtask_total}</span>}
+          {card.checklist_total > 0 && <span>{card.checklist_done}/{card.checklist_total}</span>}
           {card.comment_count > 0 && <span>💬 {card.comment_count}</span>}
           {card.attachment_count > 0 && <span>📎 {card.attachment_count}</span>}
           {card.repeats && <span title="повторяется">↻</span>}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChecklistItemT } from "../api/client";
+import type { GoalChecklistItemT } from "../api/client";
 import { CHECKLIST, checklistDef, checklistGroups, remainingSteps } from "./goalChecklist";
 
 // Тот же литерал лежит в api/tests/test_goal_checklist_calc.py. Переименование
@@ -64,7 +64,7 @@ describe("состав чек-листа", () => {
   });
 });
 
-function item(key: string, done: boolean): ChecklistItemT {
+function item(key: string, done: boolean): GoalChecklistItemT {
   return { key, done, note: "" };
 }
 
