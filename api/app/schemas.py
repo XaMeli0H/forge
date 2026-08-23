@@ -396,20 +396,16 @@ class MetricPatch(BaseModel):
 
 class BoardIn(BaseModel):
     name: str
-    goal_id: uuid.UUID | None = None
 
 
 class BoardPatch(BaseModel):
     name: str | None = None
-    goal_id: uuid.UUID | None = None
     sort_order: int | None = None
     archived: bool | None = None
 
 
 class BoardOut(BaseModel):
     id: uuid.UUID
-    goal_id: uuid.UUID | None
-    goal_title: str | None
     name: str
     sort_order: int
     archived: bool
@@ -445,7 +441,7 @@ class CardBriefOut(BaseModel):
     """Карточка в том виде, в каком она нужна доске: без описания и истории,
     зато со всеми счётчиками для строки бейджей."""
     id: uuid.UUID
-    column_id: uuid.UUID | None
+    column_id: uuid.UUID
     title: str
     due_date: date | None
     start_date: date | None
@@ -456,10 +452,14 @@ class CardBriefOut(BaseModel):
     # её закрытия: она вернётся.
     repeats: bool
     labels: list[LabelOut]
-    subtask_done: int
-    subtask_total: int
+    checklist_done: int
+    checklist_total: int
     comment_count: int
     attachment_count: int
+    # Цель, которой служит карточка, и признак «сама цель».
+    goal_id: uuid.UUID | None
+    is_goal: bool
+    effectiveness_pct: int | None
 
 
 class ColumnOut(BaseModel):
@@ -482,10 +482,7 @@ class BoardFullOut(BoardOut):
 
 
 class CardIn(BaseModel):
-    # Ровно одно из двух — карточка либо стоит в колонке, либо является
-    # подзадачей; проверяется в роутере, чтобы вернуть внятный текст.
-    column_id: uuid.UUID | None = None
-    parent_card_id: uuid.UUID | None = None
+    column_id: uuid.UUID
     title: str
     description: str = ""
     priority: str = "none"
@@ -511,22 +508,31 @@ class CardMoveIn(BaseModel):
     to_index: int
 
 
-class SubtaskOut(BaseModel):
+class ChecklistItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
-    title: str
+    text: str
     done: bool
-    due_date: date | None
-    priority: str
     sort_order: int
+    # Карточка, рождённая из этого пункта, если он уже превращён в задачу.
+    generated_card_id: uuid.UUID | None
+
+
+class ChecklistOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    sort_order: int
+    done: int
+    total: int
+    items: list[ChecklistItemOut]
 
 
 class CardOut(BaseModel):
     id: uuid.UUID
-    column_id: uuid.UUID | None
-    parent_card_id: uuid.UUID | None
-    # Цель не хранится на карточке — выводится по цепочке
-    # карточка → колонка → доска → цель; здесь она уже развёрнута для UI.
+    column_id: uuid.UUID
+    # Какой цели служит карточка, и является ли она целью сама.
+    goal_id: uuid.UUID | None
+    is_goal: bool
     board_id: uuid.UUID | None
     board_name: str | None
     goal_id: uuid.UUID | None
@@ -543,7 +549,7 @@ class CardOut(BaseModel):
     repeat_until: date | None
     archived: bool
     labels: list[LabelOut]
-    subtasks: list[SubtaskOut]
+    checklists: list[ChecklistOut]
     comment_count: int
     attachment_count: int
     created_at: datetime

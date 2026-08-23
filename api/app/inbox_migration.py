@@ -23,8 +23,11 @@ def migrate_tasks_to_inbox(conn: Connection) -> int:
     делает. Различать «эту задачу уже переносили» по каждой строке смысла нет —
     перенос разовый, а доска либо есть, либо её нет.
     """
+    # Про goal_id тут больше не спрашиваем: ревизия 0015 эту колонку удаляет,
+    # а на существующих базах 0012 давно отработала. Для новой установки
+    # поведение то же — доска «Входящие» и так одна.
     existing = conn.execute(
-        sa.text("select id from boards where name = :name and goal_id is null"),
+        sa.text("select id from boards where name = :name"),
         {"name": INBOX_NAME},
     ).first()
     if existing is not None:
@@ -32,8 +35,7 @@ def migrate_tasks_to_inbox(conn: Connection) -> int:
 
     board_id = uuid.uuid4()
     conn.execute(
-        sa.text("insert into boards (id, goal_id, name, sort_order)"
-                " values (:id, null, :name, 0)"),
+        sa.text("insert into boards (id, name, sort_order) values (:id, :name, 0)"),
         {"id": board_id, "name": INBOX_NAME},
     )
 

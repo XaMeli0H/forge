@@ -14,7 +14,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
-    Board, BoardColumn, Card, CardAttachment, CardComment, CardLabel, Goal, Label,
+    Board, BoardColumn, Card, CardAttachment, CardChecklist, CardComment, CardLabel,
+    ChecklistItem, Goal, Label,
 )
 
 
@@ -33,20 +34,49 @@ async def _labels_by_card(s: AsyncSession, card_ids: list[uuid.UUID]) -> dict[uu
     return out
 
 
-async def _subtasks_by_card(
+async def _checklist_counts(
     s: AsyncSession, card_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, tuple[int, int]]:
-    """{родитель: (сделано, всего)}. Архивные подзадачи в счёт не идут."""
+    """{карточка: (сделано, всего)} по всем её чек-листам вместе."""
     if not card_ids:
         return {}
     rows = (await s.execute(
-        select(Card.parent_card_id,
-               func.count(Card.id),
-               func.count(Card.id).filter(Card.done.is_(True)))
-        .where(Card.parent_card_id.in_(card_ids), Card.archived_at.is_(None))
-        .group_by(Card.parent_card_id)
+        select(CardChecklist.card_id,
+               func.count(ChecklistItem.id),
+               func.count(ChecklistItem.id).filter(ChecklistItem.done.is_(True)))
+        .join(ChecklistItem, ChecklistItem.checklist_id == CardChecklist.id)
+        .where(CardChecklist.card_id.in_(card_ids))
+        .group_by(CardChecklist.card_id)
     )).all()
     return {r[0]: (int(r[2]), int(r[1])) for r in rows}
+
+
+async def _goal_cards(s: AsyncSession, card_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """{карточка-цель: процент эффективности}. Пусто для обычных задач.
+
+    Признак «это цель» — наличие строки goals с таким card_id, а не
+    cards.goal_id: тот отвечает на обратный вопрос, какой цели карточка служит.
+    """
+    if not card_ids:
+        return {}
+    from app import goal_checklist
+    from app.models import GoalChecklistItem
+
+    goals = list(await s.scalars(select(Goal).where(Goal.card_id.in_(card_ids))))
+    if not goals:
+        return {}
+    rows = await s.scalars(
+        select(GoalChecklistItem).where(
+            GoalChecklistItem.goal_id.in_([g.id for g in goals])))
+    acknowledged: dict[uuid.UUID, set[str]] = {}
+    for row in rows:
+        if row.acknowledged_at is not None:
+            acknowledged.setdefault(row.goal_id, set()).add(row.key)
+    total = len(goal_checklist.KEYS)
+    return {
+        g.card_id: round(goal_checklist.progress(g, acknowledged.get(g.id, set())) * 100 / total)
+        for g in goals
+    }
 
 
 async def _count_by_card(s: AsyncSession, model, card_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
@@ -72,22 +102,26 @@ async def column_outs(s: AsyncSession, columns: list[BoardColumn]) -> list[dict]
         ))
     card_ids = [c.id for c in cards]
     labels = await _labels_by_card(s, card_ids)
-    subtasks = await _subtasks_by_card(s, card_ids)
+    checklists = await _checklist_counts(s, card_ids)
+    goal_pct = await _goal_cards(s, card_ids)
     comments = await _count_by_card(s, CardComment, card_ids)
     attachments = await _count_by_card(s, CardAttachment, card_ids)
 
     by_column: dict[uuid.UUID, list[dict]] = {cid: [] for cid in column_ids}
     for c in cards:
-        done, total = subtasks.get(c.id, (0, 0))
+        done, total = checklists.get(c.id, (0, 0))
         by_column[c.column_id].append({
             "id": c.id, "column_id": c.column_id, "title": c.title,
             "due_date": c.due_date, "start_date": c.start_date, "priority": c.priority,
             "done": c.done, "sort_order": c.sort_order,
             "repeats": bool(c.repeat_rule),
             "labels": labels.get(c.id, []),
-            "subtask_done": done, "subtask_total": total,
+            "checklist_done": done, "checklist_total": total,
             "comment_count": comments.get(c.id, 0),
             "attachment_count": attachments.get(c.id, 0),
+            "goal_id": c.goal_id,
+            "is_goal": c.id in goal_pct,
+            "effectiveness_pct": goal_pct.get(c.id),
         })
 
     out = []
@@ -114,12 +148,8 @@ async def live_columns(s: AsyncSession, board_id: uuid.UUID) -> list[BoardColumn
 
 
 async def board_out(s: AsyncSession, b: Board) -> dict:
-    title = None
-    if b.goal_id is not None:
-        g = await s.get(Goal, b.goal_id)
-        title = g.title if g else None
     return {
-        "id": b.id, "goal_id": b.goal_id, "goal_title": title, "name": b.name,
+        "id": b.id, "name": b.name,
         "sort_order": b.sort_order, "archived": b.archived_at is not None,
     }
 
@@ -132,16 +162,14 @@ async def search_cards(
 ) -> list[dict]:
     """Плоский список карточек по всем доскам.
 
-    Подзадачи сюда не попадают: список задач, разбавленный их же внутренними
-    пунктами, читать невозможно. Сортировка — по сроку, ближайший первым;
-    карточки без срока уходят в конец, а не вклиниваются в середину.
+    Сортировка — по сроку, ближайший первым; карточки без срока уходят в
+    конец, а не вклиниваются в середину.
     """
     q_stmt = (
         select(Card, BoardColumn.name, Board.id, Board.name, Goal.id, Goal.title)
         .join(BoardColumn, BoardColumn.id == Card.column_id)
         .join(Board, Board.id == BoardColumn.board_id)
-        .outerjoin(Goal, Goal.id == Board.goal_id)
-        .where(Card.parent_card_id.is_(None))
+        .outerjoin(Goal, Goal.id == Card.goal_id)
     )
     if archived:
         q_stmt = q_stmt.where(Card.archived_at.is_not(None))
@@ -153,7 +181,7 @@ async def search_cards(
     if board_id is not None:
         q_stmt = q_stmt.where(Board.id == board_id)
     if goal_id is not None:
-        q_stmt = q_stmt.where(Board.goal_id == goal_id)
+        q_stmt = q_stmt.where(Card.goal_id == goal_id)
     if priority is not None:
         q_stmt = q_stmt.where(Card.priority == priority)
     if due_before is not None:
@@ -171,20 +199,24 @@ async def search_cards(
     cards = [r[0] for r in rows]
     card_ids = [c.id for c in cards]
     labels = await _labels_by_card(s, card_ids)
-    subtasks = await _subtasks_by_card(s, card_ids)
+    checklists = await _checklist_counts(s, card_ids)
+    goal_pct = await _goal_cards(s, card_ids)
     comments = await _count_by_card(s, CardComment, card_ids)
     attachments = await _count_by_card(s, CardAttachment, card_ids)
 
     out = []
     for card, column_name, b_id, b_name, g_id, g_title in rows:
-        sub_done, sub_total = subtasks.get(card.id, (0, 0))
+        cl_done, cl_total = checklists.get(card.id, (0, 0))
         out.append({
             "id": card.id, "column_id": card.column_id, "title": card.title,
             "due_date": card.due_date, "start_date": card.start_date,
             "priority": card.priority, "done": card.done, "sort_order": card.sort_order,
             "repeats": bool(card.repeat_rule),
             "labels": labels.get(card.id, []),
-            "subtask_done": sub_done, "subtask_total": sub_total,
+            "checklist_done": cl_done, "checklist_total": cl_total,
+            "goal_id": card.goal_id,
+            "is_goal": card.id in goal_pct,
+            "effectiveness_pct": goal_pct.get(card.id),
             "comment_count": comments.get(card.id, 0),
             "attachment_count": attachments.get(card.id, 0),
             "board_id": b_id, "board_name": b_name,
@@ -196,29 +228,26 @@ async def search_cards(
 
 
 async def owning_column(s: AsyncSession, card: Card) -> BoardColumn | None:
-    """Колонка карточки; для подзадачи — колонка её родителя."""
-    if card.column_id is not None:
-        return await s.get(BoardColumn, card.column_id)
-    parent = await s.get(Card, card.parent_card_id)
-    return await s.get(BoardColumn, parent.column_id) if parent and parent.column_id else None
+    """Колонка карточки. Карточка всегда в колонке — подзадач больше нет."""
+    return await s.get(BoardColumn, card.column_id)
 
 
 async def card_out(s: AsyncSession, card: Card) -> dict:
     col = await owning_column(s, card)
     board = await s.get(Board, col.board_id) if col else None
-    goal = await s.get(Goal, board.goal_id) if board and board.goal_id else None
+    # Цель карточки: либо она сама ею является, либо служит ей.
+    own_goal = await s.scalar(select(Goal).where(Goal.card_id == card.id))
+    goal = own_goal or (await s.get(Goal, card.goal_id) if card.goal_id else None)
     labels = list(await s.scalars(
         select(Label).join(CardLabel, CardLabel.label_id == Label.id)
         .where(CardLabel.card_id == card.id).order_by(Label.sort_order, Label.name)))
-    subtasks = list(await s.scalars(
-        select(Card).where(Card.parent_card_id == card.id, Card.archived_at.is_(None))
-        .order_by(Card.sort_order, Card.created_at)))
+    checklists = await card_checklists(s, card.id)
     comments = await s.scalar(
         select(func.count()).select_from(CardComment).where(CardComment.card_id == card.id))
     attachments = await s.scalar(
         select(func.count()).select_from(CardAttachment).where(CardAttachment.card_id == card.id))
     return {
-        "id": card.id, "column_id": card.column_id, "parent_card_id": card.parent_card_id,
+        "id": card.id, "column_id": card.column_id,
         "board_id": board.id if board else None,
         "board_name": board.name if board else None,
         "goal_id": goal.id if goal else None,
@@ -228,7 +257,31 @@ async def card_out(s: AsyncSession, card: Card) -> dict:
         "done": card.done, "done_at": card.done_at, "sort_order": card.sort_order,
         "repeat_rule": card.repeat_rule, "repeat_until": card.repeat_until,
         "archived": card.archived_at is not None,
-        "labels": labels, "subtasks": subtasks,
+        "labels": labels, "checklists": checklists,
+        "goal_id": card.goal_id,
+        "is_goal": own_goal is not None,
         "comment_count": int(comments or 0), "attachment_count": int(attachments or 0),
         "created_at": card.created_at, "updated_at": card.updated_at,
     }
+
+
+async def card_checklists(s: AsyncSession, card_id: uuid.UUID) -> list[dict]:
+    """Именованные чек-листы карточки с пунктами и своим счётом у каждого."""
+    lists = list(await s.scalars(
+        select(CardChecklist).where(CardChecklist.card_id == card_id)
+        .order_by(CardChecklist.sort_order, CardChecklist.created_at)))
+    if not lists:
+        return []
+    items = list(await s.scalars(
+        select(ChecklistItem)
+        .where(ChecklistItem.checklist_id.in_([c.id for c in lists]))
+        .order_by(ChecklistItem.sort_order, ChecklistItem.id)))
+    by_list: dict[uuid.UUID, list[ChecklistItem]] = {c.id: [] for c in lists}
+    for item in items:
+        by_list[item.checklist_id].append(item)
+    return [{
+        "id": c.id, "name": c.name, "sort_order": c.sort_order,
+        "done": sum(1 for i in by_list[c.id] if i.done),
+        "total": len(by_list[c.id]),
+        "items": by_list[c.id],
+    } for c in lists]

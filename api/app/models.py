@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Numeric, String, Text,
+    BigInteger, Date, DateTime, ForeignKey, Numeric, String, Text,
     UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
@@ -263,14 +263,12 @@ class DailyVisit(Base):
 class Board(Base):
     """Доска канбана.
 
-    goal_id = NULL — доска без цели («Входящие», быт, разовое). Не всё в жизни
-    висит на цели, а псевдоцель «Входящие» ломала бы §4.4: у цели обязателен
-    непустой year_vision, и она засоряла бы список целей и фильтр.
+    Доска — просто доска, как в Trello: цели живут на ней карточками, а не
+    владеют ею. Прежняя иерархия «цель → доска → колонка → карточка» убрана —
+    именно она делала доску единицей навигации вместо цели.
     """
     __tablename__ = "boards"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    goal_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("goals.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(Text)
     sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
     archived_at: Mapped[datetime | None] = mapped_column(
@@ -306,26 +304,15 @@ class BoardColumn(Base):
 class Card(Base):
     """Карточка задачи.
 
-    Подзадача — это та же карточка с parent_card_id и без колонки. Одно
-    понятие вместо двух: подзадачу можно «повысить» до карточки, просто задав
-    ей колонку. CHECK гарантирует, что карточка ровно в одном из двух
-    состояний — иначе «где она находится» перестало бы иметь один ответ.
-
-    Цель не хранится на карточке: она выводится по цепочке
-    карточка → колонка → доска → цель. Один путь вместо двух — рассинхрону
-    взяться неоткуда.
+    Карточка всегда лежит в колонке. Подзадач больше нет: их место заняли
+    именованные чек-листы (CardChecklist), а из пункта чек-листа рождается
+    отдельная карточка на доске — два похожих механизма рядом были той самой
+    путаницей, из-за которой раздел переделывался.
     """
     __tablename__ = "cards"
-    __table_args__ = (
-        CheckConstraint(
-            "(column_id IS NULL) <> (parent_card_id IS NULL)",
-            name="ck_card_column_xor_parent"),
-    )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    column_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("board_columns.id", ondelete="CASCADE"), nullable=True, index=True)
-    parent_card_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("cards.id", ondelete="CASCADE"), nullable=True, index=True)
+    column_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("board_columns.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text, default="", server_default="")
     priority: Mapped[str] = mapped_column(Text, default="none", server_default="none")

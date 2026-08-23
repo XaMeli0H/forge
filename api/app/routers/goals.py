@@ -7,12 +7,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import daytime, goal_checklist, recurrence
-from app.board_view import card_out
-from app.card_ops import create_goal_task
 from app.db import get_session
 from app.goals_calc import days_left, progress, remaining
 from app.models import Account, Goal, GoalChecklistItem, Metric, Transaction
-from app.schemas import CardOut, ChecklistPatch, GoalIn, GoalOut, GoalPatch, GoalTaskIn
+from app.schemas import ChecklistPatch, GoalIn, GoalOut, GoalPatch
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -343,24 +341,3 @@ async def do_review(goal_id: uuid.UUID, s: AsyncSession = Depends(get_session)) 
     g.last_progress_at = daytime.now()
     await s.commit()
     return await _one(s, g)
-
-
-@router.post("/{goal_id}/tasks", response_model=CardOut, status_code=201)
-async def create_task(
-    goal_id: uuid.UUID, body: GoalTaskIn, s: AsyncSession = Depends(get_session)
-) -> dict:
-    """Задача заводится в самой цели, а не в её доске.
-
-    Раньше, чтобы завести задачу под цель, требовалось сообразить, что у цели
-    должна быть доска, найти её и нажать «+ Карточка» — отсюда и путаница
-    «создал цель, а получилась карточка».
-    """
-    g = await s.get(Goal, goal_id)
-    if not g:
-        raise HTTPException(404, "цель не найдена")
-    title = body.title.strip()
-    # Проверяем до того, как трогать доску: пустое название не должно
-    # оставлять после себя автоматически созданную пустую доску.
-    if not title:
-        raise HTTPException(400, "название задачи не может быть пустым")
-    return await card_out(s, await create_goal_task(s, g, title))

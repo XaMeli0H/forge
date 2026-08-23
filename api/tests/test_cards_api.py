@@ -1,4 +1,8 @@
-from app.models import Goal
+import uuid
+
+from sqlalchemy import update
+
+from app.models import Card, Goal
 
 MISSING = "00000000-0000-0000-0000-000000000009"
 
@@ -42,28 +46,11 @@ async def test_blank_title_rejected(client):
     assert r.status_code == 400
 
 
-async def test_card_needs_column_or_parent(client):
-    assert (await client.post("/cards", json={"title": "Ничья"})).status_code == 400
+async def test_card_needs_a_column(client):
+    """Карточка всегда лежит в колонке — подзадач, живущих вне доски, нет."""
+    assert (await client.post("/cards", json={"title": "Ничья"})).status_code == 422
 
 
-async def test_card_cannot_have_both_column_and_parent(client):
-    b = await _board(client)
-    col = b["columns"][0]["id"]
-    parent = await _card(client, col, "Родитель")
-    r = await client.post("/cards", json={"column_id": col, "parent_card_id": parent["id"],
-                                          "title": "И там, и там"})
-    assert r.status_code == 400
-
-
-async def test_subtask_of_subtask_rejected(client):
-    """Ровно один уровень вложенности: дерево произвольной глубины в личном
-    планировщике только запутывает, а доске всё равно нечем его показать."""
-    b = await _board(client)
-    parent = await _card(client, b["columns"][0]["id"], "Родитель")
-    sub = (await client.post("/cards", json={"parent_card_id": parent["id"],
-                                             "title": "Подзадача"})).json()
-    r = await client.post("/cards", json={"parent_card_id": sub["id"], "title": "Внучка"})
-    assert r.status_code == 400 and "подзадач" in r.json()["detail"]
 
 
 async def test_unknown_column_rejected(client):
@@ -79,14 +66,23 @@ async def test_bad_priority_rejected(client):
 
 
 async def test_get_card_exposes_board_and_goal(client, session):
-    g = Goal(title="Полумарафон", year_vision="21 км")
+    """Цель берётся с самой карточки (cards.goal_id), а не с её доски:
+    прежней цепочки через доску больше нет."""
+    b = await _board(client, name="Тренировки")
+    column_id = uuid.UUID(b["columns"][0]["id"])
+    c = await _card(client, str(column_id), "Длинная пробежка")
+    goal_card = Card(column_id=column_id, title="Полумарафон")
+    session.add(goal_card)
+    await session.commit()
+    g = Goal(title="Полумарафон", year_vision="21 км", card_id=goal_card.id)
     session.add(g)
     await session.commit()
-    b = await _board(client, name="Тренировки", goal_id=str(g.id))
-    c = await _card(client, b["columns"][0]["id"], "Длинная пробежка")
+    await session.execute(
+        update(Card).where(Card.id == uuid.UUID(c["id"])).values(goal_id=g.id))
+    await session.commit()
     got = (await client.get(f"/cards/{c['id']}")).json()
     assert got["board_name"] == "Тренировки" and got["goal_title"] == "Полумарафон"
-    assert got["subtasks"] == []
+    assert got["is_goal"] is False and got["checklists"] == []
 
 
 async def test_patch_card_fields(client):
@@ -211,15 +207,6 @@ async def test_move_across_boards(client):
     assert await _titles(client, b2, 0) == ["Уезжает на другую доску"]
 
 
-async def test_subtask_cannot_be_moved_to_column(client):
-    b = await _board(client)
-    parent = await _card(client, b["columns"][0]["id"], "Родитель")
-    sub = (await client.post("/cards", json={"parent_card_id": parent["id"],
-                                             "title": "Подзадача"})).json()
-    r = await client.post(f"/cards/{sub['id']}/move",
-                          json={"to_column_id": b["columns"][1]["id"], "to_index": 0})
-    assert r.status_code == 400
-
 
 async def test_move_to_unknown_column_is_400(client):
     b = await _board(client)
@@ -256,14 +243,6 @@ async def test_done_without_done_column_just_sets_flag(client):
     got = (await client.get(f"/cards/{c['id']}")).json()
     assert got["done"] is True and got["column_id"] == b["columns"][0]["id"]
 
-
-async def test_done_on_subtask_sets_flag(client):
-    b = await _board(client)
-    parent = await _card(client, b["columns"][0]["id"], "Родитель")
-    sub = (await client.post("/cards", json={"parent_card_id": parent["id"],
-                                             "title": "Подзадача"})).json()
-    await client.post(f"/cards/{sub['id']}/done")
-    assert (await client.get(f"/cards/{sub['id']}")).json()["done"] is True
 
 
 async def test_missing_card_is_404(client):

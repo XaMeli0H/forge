@@ -11,7 +11,7 @@ from app.card_ops import (
     DEFAULT_COLUMNS, card_ids_of_board, card_ids_of_column, purge_attachments,
 )
 from app.db import get_session
-from app.models import Board, BoardColumn, Goal
+from app.models import Board, BoardColumn
 from app.schemas import (
     BoardFullOut, BoardIn, BoardOut, BoardPatch, ColumnIn, ColumnMoveIn, ColumnOut, ColumnPatch,
 )
@@ -33,11 +33,6 @@ async def _get_column(s: AsyncSession, column_id: uuid.UUID) -> BoardColumn:
     return col
 
 
-async def _check_goal(s: AsyncSession, goal_id: uuid.UUID) -> None:
-    if not await s.get(Goal, goal_id):
-        raise HTTPException(400, "цель не найдена")
-
-
 def _clean_name(raw: str, what: str) -> str:
     name = raw.strip()
     if not name:
@@ -54,13 +49,10 @@ async def _next_sort_order(s: AsyncSession, model, **where) -> int:
 
 @router.get("/boards", response_model=list[BoardOut])
 async def list_boards(
-    goal_id: uuid.UUID | None = None,
     include_archived: bool = False,
     s: AsyncSession = Depends(get_session),
 ) -> list[dict]:
     q = select(Board).order_by(Board.sort_order, Board.created_at)
-    if goal_id is not None:
-        q = q.where(Board.goal_id == goal_id)
     if not include_archived:
         q = q.where(Board.archived_at.is_(None))
     return [await board_out(s, b) for b in await s.scalars(q)]
@@ -69,10 +61,7 @@ async def list_boards(
 @router.post("/boards", response_model=BoardOut, status_code=201)
 async def create_board(body: BoardIn, s: AsyncSession = Depends(get_session)) -> dict:
     name = _clean_name(body.name, "доски")
-    if body.goal_id is not None:
-        await _check_goal(s, body.goal_id)
-    b = Board(name=name, goal_id=body.goal_id,
-              sort_order=await _next_sort_order(s, Board))
+    b = Board(name=name, sort_order=await _next_sort_order(s, Board))
     s.add(b)
     await s.flush()
     for i, (col_name, is_done) in enumerate(DEFAULT_COLUMNS):
@@ -97,12 +86,6 @@ async def patch_board(
     sent = body.model_fields_set
     if "name" in sent and body.name is not None:
         b.name = _clean_name(body.name, "доски")
-    # goal_id присланный как null — это «отвязать от цели», а не «не трогать»:
-    # различаем по факту присутствия ключа в теле запроса.
-    if "goal_id" in sent:
-        if body.goal_id is not None:
-            await _check_goal(s, body.goal_id)
-        b.goal_id = body.goal_id
     if "sort_order" in sent and body.sort_order is not None:
         b.sort_order = body.sort_order
     if "archived" in sent and body.archived is not None:

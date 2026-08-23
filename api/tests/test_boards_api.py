@@ -1,13 +1,7 @@
 import uuid
 
-from app.models import Card, Goal
+from app.models import Card, CardChecklist, ChecklistItem
 
-
-async def _goal(session, title: str = "Полумарафон") -> Goal:
-    g = Goal(title=title, year_vision="пробежать 21 км")
-    session.add(g)
-    await session.commit()
-    return g
 
 
 async def _board(client, **body) -> dict:
@@ -16,9 +10,9 @@ async def _board(client, **body) -> dict:
     return r.json()
 
 
-async def test_create_board_without_goal(client):
+async def test_create_board(client):
     b = await _board(client, name="Входящие")
-    assert b["name"] == "Входящие" and b["goal_id"] is None and b["goal_title"] is None
+    assert b["name"] == "Входящие"
 
 
 async def test_new_board_comes_with_three_columns(client):
@@ -30,29 +24,11 @@ async def test_new_board_comes_with_three_columns(client):
     assert [c["is_done"] for c in cols] == [False, False, True]
 
 
-async def test_create_board_with_goal(client, session):
-    g = await _goal(session)
-    b = await _board(client, goal_id=str(g.id))
-    assert b["goal_id"] == str(g.id) and b["goal_title"] == "Полумарафон"
-
-
-async def test_create_board_with_unknown_goal_rejected(client):
-    r = await client.post("/boards", json={"name": "X",
-                                           "goal_id": "00000000-0000-0000-0000-000000000001"})
-    assert r.status_code == 400 and "цель" in r.json()["detail"]
 
 
 async def test_blank_name_rejected(client):
     assert (await client.post("/boards", json={"name": "   "})).status_code == 400
 
-
-async def test_list_filters_by_goal(client, session):
-    g = await _goal(session)
-    await _board(client, name="С целью", goal_id=str(g.id))
-    await _board(client, name="Без цели")
-    only = (await client.get(f"/boards?goal_id={g.id}")).json()
-    assert [b["name"] for b in only] == ["С целью"]
-    assert len((await client.get("/boards")).json()) == 2
 
 
 async def test_archived_board_hidden_by_default(client):
@@ -114,19 +90,19 @@ async def test_archived_column_hidden_from_full(client):
 async def test_full_returns_cards_with_counters(client, session):
     b = await _board(client)
     col = (await client.get(f"/boards/{b['id']}/full")).json()["columns"][0]
-    parent = Card(column_id=uuid.UUID(col["id"]), title="Родитель", sort_order=0)
-    session.add(parent)
+    card = Card(column_id=uuid.UUID(col["id"]), title="С чек-листом", sort_order=0)
+    session.add(card)
     await session.commit()
-    session.add_all([
-        Card(parent_card_id=parent.id, title="Готовая подзадача", done=True),
-        Card(parent_card_id=parent.id, title="Ещё не сделана"),
-    ])
+    cl = CardChecklist(card_id=card.id, name="SMART")
+    session.add(cl)
+    await session.commit()
+    session.add_all([ChecklistItem(checklist_id=cl.id, text="сделано", done=True),
+                     ChecklistItem(checklist_id=cl.id, text="ещё нет")])
     await session.commit()
     cards = (await client.get(f"/boards/{b['id']}/full")).json()["columns"][0]["cards"]
-    assert len(cards) == 1, "подзадачи не должны появляться на доске отдельными карточками"
-    assert cards[0]["subtask_done"] == 1 and cards[0]["subtask_total"] == 2
+    assert cards[0]["checklist_done"] == 1 and cards[0]["checklist_total"] == 2
     assert cards[0]["comment_count"] == 0 and cards[0]["attachment_count"] == 0
-    assert cards[0]["labels"] == []
+    assert cards[0]["labels"] == [] and cards[0]["is_goal"] is False
 
 
 async def test_wip_limit_warns_but_does_not_block(client, session):

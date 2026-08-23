@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import daytime
 from app.card_ops import column_card_ids, done_column, move_card
 from app.db import get_session
-from app.models import Board, BoardColumn, Card, Goal, Move
+from app.models import BoardColumn, Card, Goal, Move
 from app.schemas import MoveIn
 
 router = APIRouter(prefix="/moves", tags=["moves"])
@@ -35,19 +35,22 @@ async def move_today(s: AsyncSession = Depends(get_session)) -> dict | None:
 
 
 async def _from_card(s: AsyncSession, card_id: uuid.UUID) -> tuple[Goal, str, Card]:
-    """Цель и заголовок хода, взятые у карточки доски."""
+    """Цель и заголовок хода, взятые у карточки.
+
+    Цель берётся из cards.goal_id — «какой цели служит эта карточка». Прежняя
+    цепочка через доску исчезла вместе с иерархией.
+    """
     card = await s.get(Card, card_id)
     if not card:
         raise HTTPException(404, "карточка не найдена")
-    if card.column_id is None:
-        raise HTTPException(400, "подзадача не может быть ходом дня")
-    column = await s.get(BoardColumn, card.column_id)
-    board = await s.get(Board, column.board_id)
+    # Сама карточка-цель ходом дня быть может: тогда цель — она и есть.
+    own = await s.scalar(select(Goal).where(Goal.card_id == card.id))
+    goal = own or (await s.get(Goal, card.goal_id) if card.goal_id else None)
     # §4.2 требует показывать цепочку «ход → цель недели → цель года».
-    # У карточки с доски без цели такой цепочки нет.
-    if board.goal_id is None:
-        raise HTTPException(400, "у доски этой карточки нет цели — ход дня привязывается к цели")
-    return await s.get(Goal, board.goal_id), card.title, card
+    # У карточки, не привязанной к цели, такой цепочки нет.
+    if goal is None:
+        raise HTTPException(400, "карточка не привязана к цели — ход дня привязывается к цели")
+    return goal, card.title, card
 
 
 @router.post("", status_code=201)

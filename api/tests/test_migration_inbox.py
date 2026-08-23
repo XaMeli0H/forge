@@ -25,8 +25,6 @@ async def _board_columns(session) -> list[BoardColumn]:
 
 async def test_creates_inbox_board_with_three_columns(session):
     await _run(session)
-    board = (await session.scalars(select(Board).where(Board.name == INBOX_NAME))).one()
-    assert board.goal_id is None, "у «Входящих» нет цели — иначе она попала бы в список целей"
     cols = await _board_columns(session)
     assert [c.name for c in cols] == ["Надо", "В работе", "Готово"]
     assert [c.is_done for c in cols] == [False, False, True]

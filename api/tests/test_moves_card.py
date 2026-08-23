@@ -1,4 +1,8 @@
-from app.models import Goal
+import uuid
+
+from sqlalchemy import update
+
+from app.models import Card, Goal
 
 MISSING = "00000000-0000-0000-0000-000000000009"
 
@@ -10,8 +14,8 @@ async def _goal(session, title: str = "Полумарафон") -> Goal:
     return g
 
 
-async def _board(client, name: str, goal_id: str | None = None) -> dict:
-    b = (await client.post("/boards", json={"name": name, "goal_id": goal_id})).json()
+async def _board(client, name: str) -> dict:
+    b = (await client.post("/boards", json={"name": name})).json()
     b["columns"] = (await client.get(f"/boards/{b['id']}/full")).json()["columns"]
     return b
 
@@ -20,10 +24,18 @@ async def _card(client, column_id: str, title: str) -> dict:
     return (await client.post("/cards", json={"column_id": column_id, "title": title})).json()
 
 
+async def _serving(session, card_id: str, goal: Goal) -> None:
+    """Привязать карточку к цели: цепочки через доску больше нет."""
+    await session.execute(
+        update(Card).where(Card.id == uuid.UUID(card_id)).values(goal_id=goal.id))
+    await session.commit()
+
+
 async def test_move_from_card_takes_title_and_goal(client, session):
     g = await _goal(session)
-    b = await _board(client, "Тренировки", str(g.id))
+    b = await _board(client, "Тренировки")
     card = await _card(client, b["columns"][0]["id"], "Длинная пробежка")
+    await _serving(session, card["id"], g)
     r = await client.post("/moves", json={"card_id": card["id"]})
     assert r.status_code == 201, r.text
     m = r.json()
@@ -34,21 +46,13 @@ async def test_move_from_card_takes_title_and_goal(client, session):
 
 
 async def test_move_from_card_without_goal_is_rejected(client):
-    """§4.2 требует цепочку «ход → цель недели → цель года». У карточки с
-    доски без цели такой цепочки нет — ходом дня она быть не может."""
+    """§4.2 требует цепочку «ход → цель недели → цель года». У карточки, не
+    привязанной к цели, такой цепочки нет."""
     b = await _board(client, "Входящие")
     card = await _card(client, b["columns"][0]["id"], "Помыть посуду")
     r = await client.post("/moves", json={"card_id": card["id"]})
     assert r.status_code == 400 and "цел" in r.json()["detail"]
 
-
-async def test_move_from_subtask_is_rejected(client, session):
-    g = await _goal(session)
-    b = await _board(client, "Тренировки", str(g.id))
-    parent = await _card(client, b["columns"][0]["id"], "Родитель")
-    sub = (await client.post("/cards", json={"parent_card_id": parent["id"],
-                                             "title": "Подзадача"})).json()
-    assert (await client.post("/moves", json={"card_id": sub["id"]})).status_code == 400
 
 
 async def test_move_from_unknown_card(client):
@@ -57,8 +61,9 @@ async def test_move_from_unknown_card(client):
 
 async def test_done_moves_the_card_to_done_column(client, session):
     g = await _goal(session)
-    b = await _board(client, "Тренировки", str(g.id))
+    b = await _board(client, "Тренировки")
     card = await _card(client, b["columns"][0]["id"], "Длинная пробежка")
+    await _serving(session, card["id"], g)
     m = (await client.post("/moves", json={"card_id": card["id"]})).json()
     await client.post(f"/moves/{m['id']}/done")
     got = (await client.get(f"/cards/{card['id']}")).json()
@@ -77,8 +82,9 @@ async def test_done_without_card_still_works(client, session):
 
 async def test_done_is_still_idempotent_with_card(client, session):
     g = await _goal(session)
-    b = await _board(client, "Тренировки", str(g.id))
+    b = await _board(client, "Тренировки")
     card = await _card(client, b["columns"][0]["id"], "Пробежка")
+    await _serving(session, card["id"], g)
     m = (await client.post("/moves", json={"card_id": card["id"]})).json()
     first = (await client.post(f"/moves/{m['id']}/done")).json()
     second = (await client.post(f"/moves/{m['id']}/done")).json()
@@ -89,8 +95,9 @@ async def test_deleting_card_keeps_the_move(client, session):
     """Ход — запись о прожитом дне. Удаление карточки не должно стирать факт,
     что день был закрыт."""
     g = await _goal(session)
-    b = await _board(client, "Тренировки", str(g.id))
+    b = await _board(client, "Тренировки")
     card = await _card(client, b["columns"][0]["id"], "Пробежка")
+    await _serving(session, card["id"], g)
     m = (await client.post("/moves", json={"card_id": card["id"]})).json()
     await client.delete(f"/cards/{card['id']}")
     today = (await client.get("/moves/today")).json()

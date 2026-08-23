@@ -53,37 +53,23 @@ def _check_priority(value: str) -> str:
 
 @router.post("/cards", response_model=CardOut, status_code=201)
 async def create_card(body: CardIn, s: AsyncSession = Depends(get_session)) -> dict:
-    if (body.column_id is None) == (body.parent_card_id is None):
-        raise HTTPException(400, "карточка должна стоять в колонке либо быть подзадачей")
     title = _clean_title(body.title)
     _check_priority(body.priority)
 
-    done = False
-    if body.column_id is not None:
-        col = await _get_column_or_400(s, body.column_id)
-        order = await next_sort_order(s, column_id=body.column_id)
-        # Карточка, заведённая прямо в «Готово», выполнена: признак задаёт
-        # колонка, и заводить её невыполненной значило бы сразу разойтись.
-        done = col.is_done
-    else:
-        parent = await s.get(Card, body.parent_card_id)
-        if not parent:
-            raise HTTPException(400, "родительская карточка не найдена")
-        # Ровно один уровень вложенности: дерево произвольной глубины в личном
-        # планировщике только запутывает, а доске нечем его показать.
-        if parent.parent_card_id is not None:
-            raise HTTPException(400, "у подзадачи не может быть своих подзадач")
-        order = await next_sort_order(s, parent_card_id=body.parent_card_id)
+    col = await _get_column_or_400(s, body.column_id)
+    order = await next_sort_order(s, column_id=body.column_id)
+    # Карточка, заведённая прямо в «Готово», выполнена: признак задаёт
+    # колонка, и заводить её невыполненной значило бы сразу разойтись.
+    done = col.is_done
 
-    c = Card(column_id=body.column_id, parent_card_id=body.parent_card_id, title=title,
+    c = Card(column_id=body.column_id, title=title,
              description=body.description, priority=body.priority,
              start_date=body.start_date, due_date=body.due_date, sort_order=order,
              repeat_rule=body.repeat_rule, repeat_until=body.repeat_until,
              done=done, done_at=daytime.now() if done else None)
     s.add(c)
     await s.flush()
-    await card_events.log(s, c.id, card_events.CREATED,
-                          column=col.name if body.column_id is not None else None)
+    await card_events.log(s, c.id, card_events.CREATED, column=col.name)
     await s.commit()
     await s.refresh(c)
     return await card_out(s, c)
@@ -172,8 +158,6 @@ async def move(
     card_id: uuid.UUID, body: CardMoveIn, s: AsyncSession = Depends(get_session)
 ) -> list[dict]:
     c = await _get_card(s, card_id)
-    if c.column_id is None:
-        raise HTTPException(400, "подзадача не стоит в колонке — сначала сделай её карточкой")
     to_column = await _get_column_or_400(s, body.to_column_id)
     return await column_outs(s, await move_card(s, c, to_column, body.to_index))
 
@@ -182,7 +166,7 @@ async def move(
 async def finish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> dict:
     c = await _get_card(s, card_id)
     col = await owning_column(s, c)
-    target = await done_column(s, col.board_id) if col and c.column_id is not None else None
+    target = await done_column(s, col.board_id) if col else None
     if target is not None and target.id != c.column_id:
         # Переносим, а не ставим галочку рядом: источник правды про
         # «выполнено» — колонка, иначе состояний становится два.
@@ -192,10 +176,8 @@ async def finish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> 
         await card_events.log(s, c.id, card_events.DONE)
         # На доске без is_done-колонки переносить некуда, но повтор всё равно
         # нужен: иначе повторяющаяся задача на такой доске закрылась бы
-        # навсегда. У подзадачи повтора не бывает: она живёт внутри карточки,
-        # и порождать из неё верхнеуровневую задачу в колонке родителя —
-        # бессмыслица.
-        if c.repeat_rule and col is not None and c.column_id is not None:
+        # навсегда.
+        if c.repeat_rule and col is not None:
             await spawn_repeat(s, c, col)
         await s.commit()
     await s.refresh(c)
@@ -206,7 +188,7 @@ async def finish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> 
 async def unfinish(card_id: uuid.UUID, s: AsyncSession = Depends(get_session)) -> dict:
     c = await _get_card(s, card_id)
     col = await owning_column(s, c)
-    target = await first_open_column(s, col.board_id) if col and c.column_id is not None else None
+    target = await first_open_column(s, col.board_id) if col else None
     if target is not None and col is not None and col.is_done and target.id != c.column_id:
         await move_card(s, c, target, len(await _column_ids(s, target.id)))
     elif c.done:

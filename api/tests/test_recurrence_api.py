@@ -88,19 +88,6 @@ async def test_description_labels_and_priority_are_copied(client):
     assert fresh["repeat_rule"] == "daily"
 
 
-async def test_subtasks_are_copied_unchecked(client):
-    b = await _board(client)
-    card = await _card(client, b["columns"][0]["id"], repeat_rule="daily")
-    sub = (await client.post("/cards", json={"parent_card_id": card["id"],
-                                             "title": "Проверить поддон"})).json()
-    await client.post(f"/cards/{sub['id']}/done")
-    await client.post(f"/cards/{card['id']}/done")
-    cols = (await client.get(f"/boards/{b['id']}/full")).json()["columns"]
-    fresh = (await client.get(f"/cards/{cols[0]['cards'][0]['id']}")).json()
-    assert [s["title"] for s in fresh["subtasks"]] == ["Проверить поддон"]
-    assert fresh["subtasks"][0]["done"] is False, \
-        "подзадачи нового повтора ещё не сделаны — это новое выполнение"
-
 
 async def test_comments_and_history_are_not_copied(client):
     """Комментарии и журнал принадлежат конкретному выполнению, а не задаче
@@ -132,14 +119,3 @@ async def test_moving_back_out_of_done_does_not_spawn(client):
     assert len(await _column_titles(client, b, 0)) == 1
 
 
-async def test_subtask_with_a_rule_does_not_spawn_a_card(client):
-    """У подзадачи повтора быть не должно: она живёт внутри карточки, и
-    порождать из неё верхнеуровневую задачу в колонке родителя — бессмыслица.
-    Форма правило подзадаче не даёт, но API обязан устоять и без формы."""
-    b = await _board(client)
-    parent = await _card(client, b["columns"][0]["id"], "Родитель")
-    sub = (await client.post("/cards", json={"parent_card_id": parent["id"],
-                                             "title": "Подзадача",
-                                             "repeat_rule": "daily"})).json()
-    await client.post(f"/cards/{sub['id']}/done")
-    assert await _column_titles(client, b, 0) == ["Родитель"]

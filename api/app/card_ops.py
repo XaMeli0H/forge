@@ -12,7 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import card_events, daytime, storage
 from app.board_order import move_across, move_within
-from app.models import Board, BoardColumn, Card, CardAttachment, CardLabel
+from app.models import (
+    Board, BoardColumn, Card, CardAttachment, CardChecklist, CardLabel, ChecklistItem,
+)
 from app.recurrence import next_due
 
 # Новая доска приезжает с колонками: пустая доска бесполезна, и первое, что
@@ -37,10 +39,9 @@ async def _renumber(s: AsyncSession, order: list[uuid.UUID]) -> None:
         cards[cid].sort_order = i
 
 
-async def next_sort_order(s: AsyncSession, *, column_id: uuid.UUID | None = None,
-                          parent_card_id: uuid.UUID | None = None) -> int:
-    where = (Card.column_id == column_id) if column_id else (Card.parent_card_id == parent_card_id)
-    top = await s.scalar(select(func.max(Card.sort_order)).where(where))
+async def next_sort_order(s: AsyncSession, *, column_id: uuid.UUID) -> int:
+    top = await s.scalar(
+        select(func.max(Card.sort_order)).where(Card.column_id == column_id))
     return 0 if top is None else int(top) + 1
 
 
@@ -65,7 +66,7 @@ async def first_open_column(s: AsyncSession, board_id: uuid.UUID) -> BoardColumn
 async def spawn_repeat(s: AsyncSession, card: Card, column: BoardColumn) -> Card | None:
     """Породить следующий повтор закрытой карточки в исходной колонке.
 
-    Копируются заголовок, описание, приоритет, метки и подзадачи —
+    Копируются заголовок, описание, приоритет, метки и чек-листы — пункты
     несделанными: это новое выполнение, а не продолжение старого.
     Комментарии, вложения и журнал не копируются: они принадлежат конкретному
     выполнению, и тащить их в каждую копию значит хоронить новое в старом.
@@ -92,12 +93,18 @@ async def spawn_repeat(s: AsyncSession, card: Card, column: BoardColumn) -> Card
     for label_id in await s.scalars(
             select(CardLabel.label_id).where(CardLabel.card_id == card.id)):
         s.add(CardLabel(card_id=fresh.id, label_id=label_id))
-    subtasks = list(await s.scalars(
-        select(Card).where(Card.parent_card_id == card.id, Card.archived_at.is_(None))
-        .order_by(Card.sort_order, Card.created_at)))
-    for i, sub in enumerate(subtasks):
-        s.add(Card(parent_card_id=fresh.id, title=sub.title, description=sub.description,
-                   priority=sub.priority, sort_order=i))
+    lists = list(await s.scalars(
+        select(CardChecklist).where(CardChecklist.card_id == card.id)
+        .order_by(CardChecklist.sort_order)))
+    for i, old in enumerate(lists):
+        copy = CardChecklist(card_id=fresh.id, name=old.name, sort_order=i)
+        s.add(copy)
+        await s.flush()
+        items = await s.scalars(
+            select(ChecklistItem).where(ChecklistItem.checklist_id == old.id)
+            .order_by(ChecklistItem.sort_order))
+        for j, item in enumerate(items):
+            s.add(ChecklistItem(checklist_id=copy.id, text=item.text, sort_order=j))
     await card_events.log(s, fresh.id, card_events.CREATED, column=column.name)
     return fresh
 
@@ -144,26 +151,18 @@ async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
     return affected
 
 
-async def _with_subtasks(s: AsyncSession, top_ids: list[uuid.UUID]) -> list[uuid.UUID]:
-    if not top_ids:
-        return []
-    subs = list(await s.scalars(select(Card.id).where(Card.parent_card_id.in_(top_ids))))
-    return top_ids + subs
-
-
 async def card_ids_of_column(s: AsyncSession, column_id: uuid.UUID) -> list[uuid.UUID]:
-    return await _with_subtasks(s, list(await s.scalars(
-        select(Card.id).where(Card.column_id == column_id))))
+    return list(await s.scalars(select(Card.id).where(Card.column_id == column_id)))
 
 
 async def card_ids_of_board(s: AsyncSession, board_id: uuid.UUID) -> list[uuid.UUID]:
-    return await _with_subtasks(s, list(await s.scalars(
+    return list(await s.scalars(
         select(Card.id).join(BoardColumn, BoardColumn.id == Card.column_id)
-        .where(BoardColumn.board_id == board_id))))
+        .where(BoardColumn.board_id == board_id)))
 
 
 async def card_ids_of_card(s: AsyncSession, card_id: uuid.UUID) -> list[uuid.UUID]:
-    return await _with_subtasks(s, [card_id])
+    return [card_id]
 
 
 async def purge_attachments(s: AsyncSession, card_ids: list[uuid.UUID]) -> None:
@@ -180,58 +179,29 @@ async def purge_attachments(s: AsyncSession, card_ids: list[uuid.UUID]) -> None:
         storage.remove(key)
 
 
-async def _goal_board(s: AsyncSession, goal) -> Board:
-    """Живая доска цели; нет ни одной — заводим с именем цели.
+async def card_ids_of_column(s: AsyncSession, column_id: uuid.UUID) -> list[uuid.UUID]:
+    return list(await s.scalars(select(Card.id).where(Card.column_id == column_id)))
 
-    Доска — способ посмотреть на задачи, а не то, о чём надо думать при
-    добавлении. Поэтому её появление берём на себя, а не заставляем человека
-    сначала догадаться завести доску, а потом искать в ней «+ Карточка».
+
+async def card_ids_of_board(s: AsyncSession, board_id: uuid.UUID) -> list[uuid.UUID]:
+    return list(await s.scalars(
+        select(Card.id).join(BoardColumn, BoardColumn.id == Card.column_id)
+        .where(BoardColumn.board_id == board_id)))
+
+
+async def card_ids_of_card(s: AsyncSession, card_id: uuid.UUID) -> list[uuid.UUID]:
+    return [card_id]
+
+
+async def purge_attachments(s: AsyncSession, card_ids: list[uuid.UUID]) -> None:
+    """Удалить файлы вложений перечисленных карточек.
+
+    Записи в card_attachments уедут каскадом вместе с карточкой, а файлы на
+    диске — нет: без этой уборки удаление доски тихо оставляло бы гигабайты
+    сирот, на которые уже никто никогда не сошлётся.
     """
-    board = await s.scalar(
-        select(Board).where(Board.goal_id == goal.id, Board.archived_at.is_(None))
-        .order_by(Board.sort_order, Board.created_at))
-    if board is not None:
-        return board
-    top = await s.scalar(select(func.max(Board.sort_order)))
-    board = Board(goal_id=goal.id, name=goal.title,
-                  sort_order=0 if top is None else int(top) + 1)
-    s.add(board)
-    await s.flush()
-    for i, (name, is_done) in enumerate(DEFAULT_COLUMNS):
-        s.add(BoardColumn(board_id=board.id, name=name, sort_order=i, is_done=is_done))
-    await s.flush()
-    return board
-
-
-async def _working_column(s: AsyncSession, board: Board) -> BoardColumn:
-    """Первая рабочая колонка доски.
-
-    Колонок может не остаться вовсе или остаться только «Готово» — новая
-    задача не должна рождаться выполненной, поэтому в таком случае заводим
-    рабочую колонку.
-    """
-    column = await s.scalar(
-        select(BoardColumn)
-        .where(BoardColumn.board_id == board.id, BoardColumn.archived_at.is_(None),
-               BoardColumn.is_done.is_(False))
-        .order_by(BoardColumn.sort_order))
-    if column is not None:
-        return column
-    column = BoardColumn(board_id=board.id, name=DEFAULT_COLUMNS[0][0], sort_order=0)
-    s.add(column)
-    await s.flush()
-    return column
-
-
-async def create_goal_task(s: AsyncSession, goal, title: str) -> Card:
-    """Завести задачу прямо в цели. Доска и колонка подбираются сами."""
-    board = await _goal_board(s, goal)
-    column = await _working_column(s, board)
-    card = Card(column_id=column.id, title=title,
-                sort_order=await next_sort_order(s, column_id=column.id))
-    s.add(card)
-    await s.flush()
-    await card_events.log(s, card.id, card_events.CREATED, column=column.name)
-    await s.commit()
-    await s.refresh(card)
-    return card
+    if not card_ids:
+        return
+    for key in await s.scalars(
+            select(CardAttachment.storage_key).where(CardAttachment.card_id.in_(card_ids))):
+        storage.remove(key)

@@ -1,8 +1,12 @@
-from app.models import Goal
+import uuid
+
+from sqlalchemy import update
+
+from app.models import Card, Goal
 
 
-async def _board(client, name: str, goal_id: str | None = None) -> dict:
-    b = (await client.post("/boards", json={"name": name, "goal_id": goal_id})).json()
+async def _board(client, name: str) -> dict:
+    b = (await client.post("/boards", json={"name": name})).json()
     b["columns"] = (await client.get(f"/boards/{b['id']}/full")).json()["columns"]
     return b
 
@@ -48,13 +52,19 @@ async def test_filter_by_board(client):
 
 
 async def test_filter_by_goal(client, session):
-    g = Goal(title="Полумарафон", year_vision="21 км")
+    """Фильтр идёт по cards.goal_id: доска больше не принадлежит цели."""
+    b = await _board(client, "Доска")
+    served = await _card(client, b["columns"][0]["id"], "Длинная пробежка")
+    await _card(client, b["columns"][0]["id"], "Помыть посуду")
+    goal_card = Card(column_id=uuid.UUID(b["columns"][0]["id"]), title="Полумарафон")
+    session.add(goal_card)
+    await session.commit()
+    g = Goal(title="Полумарафон", year_vision="21 км", card_id=goal_card.id)
     session.add(g)
     await session.commit()
-    with_goal = await _board(client, "Тренировки", str(g.id))
-    without = await _board(client, "Быт")
-    await _card(client, with_goal["columns"][0]["id"], "Длинная пробежка")
-    await _card(client, without["columns"][0]["id"], "Помыть посуду")
+    await session.execute(
+        update(Card).where(Card.id == uuid.UUID(served["id"])).values(goal_id=g.id))
+    await session.commit()
     assert await _titles(client, f"?goal_id={g.id}") == ["Длинная пробежка"]
 
 
@@ -98,24 +108,15 @@ async def test_archived_hidden_by_default(client):
     assert await _titles(client, "?archived=true") == ["В архиве"]
 
 
-async def test_subtasks_are_not_in_the_flat_list(client):
-    """Плоский список — это задачи, а не их внутренние пункты: иначе «Все
-    задачи» превращается в кашу из карточек и их же подзадач."""
-    b = await _board(client, "Доска")
-    parent = await _card(client, b["columns"][0]["id"], "Родитель")
-    await client.post("/cards", json={"parent_card_id": parent["id"], "title": "Подзадача"})
-    assert await _titles(client) == ["Родитель"]
 
 
-async def test_result_carries_board_and_goal(client, session):
-    g = Goal(title="Полумарафон", year_vision="21 км")
-    session.add(g)
-    await session.commit()
-    b = await _board(client, "Тренировки", str(g.id))
+
+async def test_result_carries_board_and_column(client):
+    b = await _board(client, "Тренировки")
     await _card(client, b["columns"][0]["id"], "Пробежка")
     got = (await client.get("/cards")).json()[0]
-    assert got["board_name"] == "Тренировки" and got["goal_title"] == "Полумарафон"
-    assert got["column_name"] == "Надо"
+    assert got["board_name"] == "Тренировки" and got["column_name"] == "Надо"
+    assert got["goal_title"] is None and got["is_goal"] is False
 
 
 async def test_combined_filters(client):
