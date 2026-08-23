@@ -178,3 +178,35 @@ async def test_deleting_goal_removes_checklist_rows(client):
     await client.patch(f"/goals/{g['id']}/checklist/clarity", json={"note": "есть"})
     assert (await client.delete(f"/goals/{g['id']}")).status_code == 204
     assert (await client.get(f"/goals/{g['id']}")).status_code == 404
+
+
+async def test_note_and_acknowledge_do_not_produce_two_rows(client, session):
+    """Найдено в браузере: onBlur заметки и клик «Проработано» уходят почти
+    одновременно, оба видят «строки нет» и вставляют её — вторая вставка падала
+    на составном ключе пятисоткой. Пишем через upsert, поэтому строка одна, а
+    поля не затирают друг друга."""
+    from sqlalchemy import func, select
+
+    from app.models import GoalChecklistItem
+
+    g = await _goal(client)
+    await client.patch(f"/goals/{g['id']}/checklist/first_person",
+                       json={"note": "я пробегаю полумарафон"})
+    r = await client.patch(f"/goals/{g['id']}/checklist/first_person",
+                           json={"note": "я пробегаю полумарафон", "acknowledged": True})
+    assert r.status_code == 200
+    assert await session.scalar(
+        select(func.count()).select_from(GoalChecklistItem)) == 1
+    item = _by_key(r.json())["first_person"]
+    assert item["done"] is True and item["note"] == "я пробегаю полумарафон"
+
+
+async def test_note_only_patch_keeps_the_acknowledgement(client):
+    """Заметка, долетевшая позже подтверждения, не должна снимать отметку:
+    в теле её нет, значит трогать нечего."""
+    g = await _goal(client)
+    await client.patch(f"/goals/{g['id']}/checklist/first_person",
+                       json={"acknowledged": True})
+    r = await client.patch(f"/goals/{g['id']}/checklist/first_person",
+                           json={"note": "дописал"})
+    assert _by_key(r.json())["first_person"]["done"] is True

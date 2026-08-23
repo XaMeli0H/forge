@@ -15,6 +15,9 @@ import { BOARD_VIEWS, boardPath } from "../../lib/nav";
 function headerTitle(pathname: string): string {
   if (pathname.startsWith("/goals/all")) return "Все задачи";
   if (pathname.startsWith("/goals/goals")) return "Цели";
+  // Название самой цели не дублируем: экран цели пишет его крупно первой
+  // же строкой, и в шапке это был бы повтор.
+  if (pathname.startsWith("/goals/g/")) return "Цель";
   return "Доска";
 }
 

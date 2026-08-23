@@ -3,6 +3,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import daytime, goal_checklist, recurrence
@@ -56,7 +57,11 @@ async def _checklist_rows(s: AsyncSession, goal_ids: set[uuid.UUID]) -> dict:
     if not goal_ids:
         return {}
     rows = await s.scalars(
-        select(GoalChecklistItem).where(GoalChecklistItem.goal_id.in_(goal_ids)))
+        select(GoalChecklistItem).where(GoalChecklistItem.goal_id.in_(goal_ids))
+        # populate_existing: строки правятся сырым upsert'ом мимо ORM, и без
+        # этого сессия вернула бы объект из карты идентичности — то есть
+        # состояние до правки (expire_on_commit=False).
+        .execution_options(populate_existing=True))
     out: dict = {}
     for row in rows:
         out.setdefault(row.goal_id, {})[row.key] = row
@@ -278,14 +283,26 @@ async def patch_checklist(
         # бы при пустом сроке.
         raise HTTPException(400, "этот пункт отмечается автоматически, по полю цели")
 
-    row = await s.get(GoalChecklistItem, {"goal_id": g.id, "key": key})
-    if row is None:
-        row = GoalChecklistItem(goal_id=g.id, key=key)
-        s.add(row)
+    # Upsert, а не «прочитать и вставить»: заметка сохраняется по уходу
+    # фокуса, а кнопка «Проработано» шлёт свой запрос почти одновременно —
+    # оба видели «строки нет» и вставляли её, вторая вставка падала на
+    # составном ключе. Найдено живым кликом, не тестом: в тестах сессия одна,
+    # и такой гонки там не бывает.
+    now = daytime.now()
+    values: dict = {"goal_id": g.id, "key": key, "note": "",
+                    "acknowledged_at": None, "updated_at": now}
+    # Обновляем только присланные поля: заметка, долетевшая после
+    # подтверждения, не должна снимать отметку.
+    updates: dict = {"updated_at": now}
     if body.note is not None:
-        row.note = body.note
+        values["note"] = updates["note"] = body.note
     if body.acknowledged is not None:
-        row.acknowledged_at = daytime.now() if body.acknowledged else None
+        ack = now if body.acknowledged else None
+        values["acknowledged_at"] = updates["acknowledged_at"] = ack
+
+    await s.execute(
+        pg_insert(GoalChecklistItem).values(**values)
+        .on_conflict_do_update(index_elements=["goal_id", "key"], set_=updates))
     await s.commit()
     return await _one(s, g)
 
