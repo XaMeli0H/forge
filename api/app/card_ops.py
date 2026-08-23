@@ -14,6 +14,7 @@ from app import card_events, daytime, storage
 from app.board_order import move_across, move_within
 from app.models import (
     Board, BoardColumn, Card, CardAttachment, CardChecklist, CardLabel, ChecklistItem,
+    Goal,
 )
 from app.recurrence import next_due
 
@@ -109,6 +110,16 @@ async def spawn_repeat(s: AsyncSession, card: Card, column: BoardColumn) -> Card
     return fresh
 
 
+async def sync_item_with_card(s: AsyncSession, card: Card) -> None:
+    """Отметка пункта вслед за карточкой, которую он породил."""
+    item = await s.scalar(
+        select(ChecklistItem).where(ChecklistItem.generated_card_id == card.id))
+    if item is None or item.done == card.done:
+        return
+    item.done = card.done
+    item.done_at = daytime.now() if card.done else None
+
+
 async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
                     to_index: int) -> list[BoardColumn]:
     """Перенести карточку и перенумеровать затронутые колонки.
@@ -142,6 +153,8 @@ async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
         card.done_at = daytime.now() if to_column.is_done else None
         await card_events.log(
             s, card.id, card_events.DONE if to_column.is_done else card_events.UNDONE)
+        # Пункт чек-листа, породивший карточку, идёт за ней следом.
+        await sync_item_with_card(s, card)
         # Повтор порождается только при закрытии: возврат карточки из
         # «Готово» — это отмена, а не ещё одно выполнение.
         if to_column.is_done and card.repeat_rule:
@@ -205,3 +218,56 @@ async def purge_attachments(s: AsyncSession, card_ids: list[uuid.UUID]) -> None:
     for key in await s.scalars(
             select(CardAttachment.storage_key).where(CardAttachment.card_id.in_(card_ids))):
         storage.remove(key)
+
+
+async def _working_column(s: AsyncSession, board_id: uuid.UUID) -> BoardColumn | None:
+    return await s.scalar(
+        select(BoardColumn)
+        .where(BoardColumn.board_id == board_id, BoardColumn.archived_at.is_(None),
+               BoardColumn.is_done.is_(False))
+        .order_by(BoardColumn.sort_order))
+
+
+async def card_from_item(s: AsyncSession, item: ChecklistItem, parent: Card) -> Card:
+    """Карточка из пункта чек-листа.
+
+    Ложится в первую рабочую колонку той же доски: пункт — это работа, а не
+    результат, и рождаться сразу в «Готово» он не должен.
+
+    Наследует цель родителя: если родитель сам цель — служит ей, иначе служит
+    той же цели, что и он. Так цепочка «задача → цель» не теряется.
+    """
+    column = await s.get(BoardColumn, parent.column_id)
+    target = await _working_column(s, column.board_id) or column
+    own_goal = await s.scalar(select(Goal).where(Goal.card_id == parent.id))
+    card = Card(column_id=target.id, title=item.text,
+                goal_id=own_goal.id if own_goal else parent.goal_id,
+                sort_order=await next_sort_order(s, column_id=target.id))
+    s.add(card)
+    await s.flush()
+    item.generated_card_id = card.id
+    await card_events.log(s, card.id, card_events.CREATED, column=target.name)
+    await s.commit()
+    await s.refresh(card)
+    return card
+
+
+async def sync_card_with_item(s: AsyncSession, item: ChecklistItem) -> None:
+    """Карточка вслед за пунктом: отметил пункт — задача уехала в «Готово».
+
+    Идёт через move_card, чтобы «выполнено» по-прежнему задавала колонка, а не
+    второй независимый флаг.
+    """
+    if item.generated_card_id is None:
+        return
+    card = await s.get(Card, item.generated_card_id)
+    if card is None or card.done == item.done:
+        return
+    column = await s.get(BoardColumn, card.column_id)
+    target = (await done_column(s, column.board_id) if item.done
+              else await first_open_column(s, column.board_id))
+    if target is None or target.id == card.column_id:
+        card.done = item.done
+        card.done_at = daytime.now() if item.done else None
+        return
+    await move_card(s, card, target, len(await column_card_ids(s, target.id)))

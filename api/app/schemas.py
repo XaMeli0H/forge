@@ -623,3 +623,22 @@ class AttachmentOut(BaseModel):
 
 class GoalTaskIn(BaseModel):
     title: str
+
+
+class ChecklistIn(BaseModel):
+    name: str
+
+
+class ChecklistPatchIn(BaseModel):
+    name: str | None = None
+    sort_order: int | None = None
+
+
+class ItemIn(BaseModel):
+    text: str
+
+
+class ItemPatch(BaseModel):
+    text: str | None = None
+    done: bool | None = None
+    sort_order: int | None = None
