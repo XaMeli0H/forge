@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, type GoalT } from "../../api/client";
 import { formatMinor } from "../../lib/money";
+import Celebration from "../../components/Celebration";
 import GoalModal from "../../components/GoalModal";
+import ChecklistWizard from "../../components/goal/ChecklistWizard";
 import { goalPath } from "../../lib/nav";
 
 function plural(n: number): string {
@@ -22,13 +24,16 @@ function dueText(days: number | null): string {
   return `через ${days} ${plural(days)}`;
 }
 
-function GoalCard({ g }: { g: GoalT }) {
+function GoalCard({ g, onWork }: { g: GoalT; onWork: () => void }) {
   const overdue = g.status !== "done" && g.days_left !== null && g.days_left < 0;
   const statusText = <span className={overdue ? "text-neg" : ""}>{g.status === "done" ? "выполнена" : dueText(g.days_left)}</span>;
-  // Тап ведёт на экран цели, а не в форму: там проработка по 17 пунктам, а
-  // форма осталась «Настройками» уже оттуда.
+  const left = g.checklist_total - g.checklist_done;
+  // Карточка — не ссылка целиком: внутри живёт кнопка «Проработать», а
+  // кнопка внутри ссылки читается экранным диктором как один непонятный
+  // элемент и теряет тап в части браузеров.
   return (
-    <Link to={goalPath(g.id)} className={`flex w-full flex-col rounded-xl border bg-srf px-4 py-3 text-left hover:border-accent/40 ${overdue ? "border-neg/50" : "border-line"} ${g.status === "done" ? "opacity-50" : ""}`}>
+    <div className={`flex w-full flex-col rounded-xl border bg-srf px-4 py-3 text-left ${overdue ? "border-neg/50" : "border-line"} ${g.status === "done" ? "opacity-50" : ""}`}>
+    <Link to={goalPath(g.id)} className="flex flex-col text-left hover:text-accent">
       <span className="flex justify-between gap-2 text-sm">
         <span className="flex items-center gap-1.5 font-medium">
           {g.title}
@@ -67,27 +72,63 @@ function GoalCard({ g }: { g: GoalT }) {
       )}
       {g.pocket_name && <span className="mt-0.5 text-xs text-dim">копилка {g.pocket_name}</span>}
       {g.stale && <span className="mt-0.5 text-xs text-neg">Цель без движения 3 недели — она ещё та?</span>}
-      <span className="mt-1 text-xs text-dim">
+    </Link>
+
+    {/* Проработка запускается прямо отсюда: ходить ради неё на экран цели —
+        лишний шаг, из-за которого её попросту не находили. */}
+    <div className="mt-2 flex items-center gap-2 border-t border-line pt-2">
+      <span className="text-xs text-dim">
         проработана {g.checklist_done} из {g.checklist_total}
       </span>
-    </Link>
+      {left > 0 && g.status !== "done" && (
+        <button onClick={onWork}
+          className="ml-auto rounded-lg bg-accent-dim px-3 py-1.5 text-xs font-semibold text-accent">
+          Проработать — осталось {left}
+        </button>
+      )}
+    </div>
+    </div>
   );
 }
 
 export default function Goals() {
+  const qc = useQueryClient();
   const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.get<GoalT[]>("/goals") });
   const [modal, setModal] = useState<"new" | null>(null);
+  const [workingId, setWorkingId] = useState<string | null>(null);
+  const [celebrating, setCelebrating] = useState(false);
   const items = goals.data ?? [];
+  // Мастер работает с целью из списка: список — единственный источник, и
+  // отдельный запрос за той же целью только добавил бы второе состояние.
+  const working = items.find((g) => g.id === workingId) ?? null;
+
+  const applyGoal = (fresh: GoalT) => {
+    qc.setQueryData<GoalT[]>(["goals"], (old) =>
+      old?.map((g) => (g.id === fresh.id ? fresh : g)) ?? old);
+    qc.setQueryData(["goal", fresh.id], fresh);
+  };
+
   return (
     <div>
       <div className="mb-3 flex justify-end md:max-w-xl">
         <button onClick={() => setModal("new")} className="rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent">+ Цель</button>
       </div>
       <div className="flex flex-col gap-2 md:max-w-xl">
-        {items.map(g => <GoalCard key={g.id} g={g} />)}
+        {items.map(g => <GoalCard key={g.id} g={g} onWork={() => setWorkingId(g.id)} />)}
         {items.length === 0 && <p className="text-sm text-dim">пусто</p>}
       </div>
       {modal && <GoalModal goal={null} onClose={() => setModal(null)} />}
+      {working && (
+        <ChecklistWizard goal={working} onGoal={applyGoal}
+          onCompleted={() => setCelebrating(true)}
+          onClose={() => setWorkingId(null)} />
+      )}
+      {/* Плашка живёт вне мастера: «Готово» закрывает его, и вместе с ним
+          исчезла бы плашка, которую никто не успел увидеть. */}
+      {celebrating && (
+        <Celebration text="Цель проработана: 17 из 17"
+          onDone={() => setCelebrating(false)} />
+      )}
     </div>
   );
 }

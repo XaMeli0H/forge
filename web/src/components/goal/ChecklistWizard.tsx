@@ -61,20 +61,22 @@ export default function ChecklistWizard({ goal, onGoal, onCompleted, onClose }: 
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-bg">
-      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+      {/* Колонка ограничена по ширине: на десктопе абзац методологии иначе
+          растягивается на всю ширину окна и читается кусками. */}
+      <div className="mx-auto flex w-full max-w-xl items-center gap-2 border-b border-line px-4 py-3">
         <span className="text-xs text-dim">
           {at + 1} из {steps.length} оставшихся
         </span>
         <button onClick={onClose} className="ml-auto text-sm text-dim">Выйти</button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="mx-auto min-h-0 w-full max-w-xl flex-1 overflow-y-auto p-4">
         <h2 className="mb-3 text-base font-semibold">{def.title}</h2>
         <ChecklistEditor def={def} goal={goal} done={done}
           note={item?.note ?? ""} onGoal={handleGoal} autoFocus />
       </div>
 
-      <div className="flex gap-2 border-t border-line px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="mx-auto flex w-full max-w-xl gap-2 border-t border-line px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {at > 0 && (
           <button onClick={() => setAt(at - 1)}
             className="rounded-lg border border-line px-3 py-2 text-sm text-dim">Назад</button>
