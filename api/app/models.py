@@ -161,6 +161,17 @@ class Goal(Base):
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True)
 
+    # Проработка цели по 17 пунктам. Эти четыре поля отмечают свои пункты
+    # автоматически — галочку у них не поставить, пока поле пустое.
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # «Visible — видимая»: цель закреплена на Пульте и потому постоянно на виду.
+    pinned: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # Промежуточный контроль. Формат тот же, что у повторов карточек
+    # (app/recurrence.py): второй формат периодичности в одном приложении —
+    # это второй набор краевых случаев с 31-м числом в феврале.
+    review_rule: Mapped[str | None] = mapped_column(Text, nullable=True)
+    review_next_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
 
 class Task(Base):
     __tablename__ = "tasks"
@@ -376,3 +387,29 @@ class CardAttachment(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     storage_key: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GoalChecklistItem(Base):
+    """Один пункт проработки цели.
+
+    Строки заводятся лениво, при первом заполнении: у новой цели их нет вовсе,
+    и это не «ничего не проработано» — авто-пункты считаются по полям цели.
+
+    Составной первичный ключ, а не суррогатный id: у цели ровно одна строка на
+    пункт, и это стоит закрепить схемой, а не надеяться, что код не заведёт
+    вторую и не перекроет ей первую в выдаче.
+
+    Заголовков и текстов здесь нет — они живут константой во фронте
+    (web/src/lib/goalChecklist.ts). Это методология, она меняется вместе с
+    кодом; в базе она превратилась бы в редактируемые данные, которые никто не
+    редактирует.
+    """
+    __tablename__ = "goal_checklist"
+    goal_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("goals.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    acknowledged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
