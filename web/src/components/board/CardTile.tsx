@@ -47,20 +47,28 @@ export function CardBody({ card }: { card: CardBriefT }) {
             ))}
           </div>
         )}
-        <div className="flex items-start gap-1.5">
-          <span className={`min-w-0 flex-1 text-sm ${card.done ? "text-dim line-through" : ""}`}>
-            {card.title}
-          </span>
-          {/* Процент эффективности прямо на карточке: сразу видно, какая цель
-              сырая, не заходя внутрь. */}
-          {card.is_goal && card.effectiveness_pct !== null && (
-            <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
-              card.effectiveness_pct >= 70
-                ? "bg-accent-dim text-accent" : "border border-line text-dim"}`}>
-              {card.effectiveness_pct}%
-            </span>
-          )}
+        {/* Шапка цели: мишень, слово «цель» и процент. Одного процента в углу
+            было мало — на бегу он читался как случайное число. */}
+        {card.is_goal && (
+          <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+            <AppIcon name="target" className="size-3" />
+            цель
+            {card.effectiveness_pct !== null && (
+              <span className="ml-auto font-normal normal-case">
+                {card.effectiveness_pct}%
+              </span>
+            )}
+          </div>
+        )}
+        <div className={`text-sm ${card.is_goal ? "font-semibold" : ""} ${
+          card.done ? "text-dim line-through" : ""}`}>
+          {card.title}
         </div>
+        {/* У задачи видно, ради чего она: связь есть в данных, но без имени
+            цели на доске её не разглядеть. */}
+        {!card.is_goal && card.goal_title && (
+          <div className="mt-0.5 truncate text-[11px] text-dim">→ {card.goal_title}</div>
+        )}
         {hasBadges && <div className="mt-1 flex flex-wrap gap-2 text-xs">{badges}</div>}
       </div>
     </div>
@@ -76,7 +84,8 @@ export default function CardTile({ card, onOpen }: { card: CardBriefT; onOpen: (
       style={{ transform: CSS.Translate.toString(transform), transition }}
       // Оригинал прячем, пока карточка «в руке»: сама она едет в DragOverlay,
       // иначе на экране было бы две одинаковые карточки.
-      className={`rounded-xl border border-line bg-srf p-2.5 ${isDragging ? "opacity-0" : ""}`}>
+      className={`rounded-xl border bg-srf p-2.5 ${
+        card.is_goal ? "border-accent/50" : "border-line"} ${isDragging ? "opacity-0" : ""}`}>
       {/* Атрибуты перетаскивания висят на самой кнопке, а не на обёртке:
           dnd-kit ставит role="button", и на <div> вокруг <button> это давало
           кнопку внутри кнопки — экранный диктор читает такое как один

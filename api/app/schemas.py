@@ -465,6 +465,7 @@ class CardBriefOut(BaseModel):
     attachment_count: int
     # Цель, которой служит карточка, и признак «сама цель».
     goal_id: uuid.UUID | None
+    goal_title: str | None
     is_goal: bool
     effectiveness_pct: int | None
 
@@ -581,8 +582,6 @@ class CardSearchOut(CardBriefOut):
     и колонка, — иначе в общем списке непонятно, откуда карточка."""
     board_id: uuid.UUID
     board_name: str
-    goal_id: uuid.UUID | None
-    goal_title: str | None
     column_name: str
     done: bool
     archived: bool

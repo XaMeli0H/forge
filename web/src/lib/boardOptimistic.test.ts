@@ -8,7 +8,7 @@ function card(id: string, done = false): CardBriefT {
     done, sort_order: 0, repeats: false, labels: [],
     checklist_done: 0, checklist_total: 0,
     comment_count: 0, attachment_count: 0,
-    goal_id: null, is_goal: false, effectiveness_pct: null,
+    goal_id: null, goal_title: null, is_goal: false, effectiveness_pct: null,
   };
 }
 

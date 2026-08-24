@@ -107,7 +107,8 @@ export type CardBriefT = {
   checklist_done: number; checklist_total: number;
   comment_count: number; attachment_count: number;
   // Какой цели карточка служит, является ли она целью сама и её эффективность.
-  goal_id: string | null; is_goal: boolean; effectiveness_pct: number | null;
+  goal_id: string | null; goal_title: string | null;
+  is_goal: boolean; effectiveness_pct: number | null;
 };
 export type ColumnT = {
   id: string; board_id: string; name: string; color: string; sort_order: number;
@@ -123,7 +124,6 @@ export type BoardFullT = BoardT & { columns: ColumnT[] };
 // колонка. Без него в общем списке непонятно, откуда карточка взялась.
 export type CardSearchT = CardBriefT & {
   board_id: string; board_name: string;
-  goal_title: string | null;
   column_name: string; archived: boolean;
 };
 export type CommentT = {

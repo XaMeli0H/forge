@@ -51,6 +51,19 @@ async def _checklist_counts(
     return {r[0]: (int(r[2]), int(r[1])) for r in rows}
 
 
+async def _served_goal_titles(s: AsyncSession, cards: list[Card]) -> dict[uuid.UUID, str]:
+    """{цель: название} для целей, которым служат эти карточки.
+
+    Нужно на плитке: связь «задача → цель» есть в данных, но без названия её
+    на доске не видно вовсе.
+    """
+    ids = {c.goal_id for c in cards if c.goal_id}
+    if not ids:
+        return {}
+    rows = (await s.execute(select(Goal.id, Goal.title).where(Goal.id.in_(ids)))).all()
+    return {r[0]: r[1] for r in rows}
+
+
 async def _goal_cards(s: AsyncSession, card_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
     """{карточка-цель: процент эффективности}. Пусто для обычных задач.
 
@@ -104,6 +117,7 @@ async def column_outs(s: AsyncSession, columns: list[BoardColumn]) -> list[dict]
     labels = await _labels_by_card(s, card_ids)
     checklists = await _checklist_counts(s, card_ids)
     goal_pct = await _goal_cards(s, card_ids)
+    served = await _served_goal_titles(s, cards)
     comments = await _count_by_card(s, CardComment, card_ids)
     attachments = await _count_by_card(s, CardAttachment, card_ids)
 
@@ -120,6 +134,7 @@ async def column_outs(s: AsyncSession, columns: list[BoardColumn]) -> list[dict]
             "comment_count": comments.get(c.id, 0),
             "attachment_count": attachments.get(c.id, 0),
             "goal_id": c.goal_id,
+            "goal_title": served.get(c.goal_id) if c.goal_id else None,
             "is_goal": c.id in goal_pct,
             "effectiveness_pct": goal_pct.get(c.id),
         })
