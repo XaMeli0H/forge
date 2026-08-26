@@ -93,13 +93,6 @@ export default function BoardView() {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
-  const addCard = useMutation({
-    mutationFn: (v: { columnId: string; title: string }) =>
-      api.post("/cards", { column_id: v.columnId, title: v.title }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-    onError: (e: Error) => setErr(errText(e.message)),
-  });
-
   const onDragStart = (e: DragStartEvent) => {
     setErr("");
     const id = String(e.active.id);
@@ -150,7 +143,6 @@ export default function BoardView() {
             {columns.map((column) => (
               <Column key={column.id} column={column}
                 onOpenCard={setOpenCard}
-                onAddCard={(columnId, title) => addCard.mutate({ columnId, title })}
                 onMenu={setMenuColumn} />
             ))}
           </SortableContext>

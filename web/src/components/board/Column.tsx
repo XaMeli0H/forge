@@ -1,10 +1,9 @@
-import { useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { ColumnT } from "../../api/client";
 import { AppIcon } from "../AppIcon";
-import CardTile, { AddCardButton } from "./CardTile";
+import CardTile from "./CardTile";
 import { columnDroppableId } from "../../lib/boardDrop";
 
 // Колонка на 390px занимает 85vw со snap-остановкой: так на телефоне видно
@@ -13,26 +12,16 @@ import { columnDroppableId } from "../../lib/boardDrop";
 // занимают экран целиком, а когда их станет много — упрутся в минимум, и
 // доска поедет горизонтально, как и раньше.
 
-export default function Column({ column, onOpenCard, onAddCard, onMenu }: {
+export default function Column({ column, onOpenCard, onMenu }: {
   column: ColumnT;
   onOpenCard: (cardId: string) => void;
-  onAddCard: (columnId: string, title: string) => void;
   onMenu: (column: ColumnT) => void;
 }) {
-  const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState("");
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: column.id, data: { type: "column" } });
   // Тело колонки — самостоятельная цель: без этого в пустую колонку
   // невозможно перетащить карточку, потому что ронять не на что.
   const { setNodeRef: setDropRef } = useDroppable({ id: columnDroppableId(column.id) });
-
-  const submit = () => {
-    const value = title.trim();
-    if (!value) return;
-    onAddCard(column.id, value);
-    setTitle("");
-  };
 
   return (
     <section ref={setNodeRef}
@@ -62,22 +51,6 @@ export default function Column({ column, onOpenCard, onAddCard, onMenu }: {
             <CardTile key={card.id} card={card} onOpen={() => onOpenCard(card.id)} />
           ))}
         </SortableContext>
-
-        {adding ? (
-          <textarea autoFocus rows={2} value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={() => { submit(); setAdding(false); }}
-            onKeyDown={(e) => {
-              // Enter создаёт и оставляет поле открытым — карточки заводят
-              // пачками, и закрывать форму после каждой значит мешать.
-              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
-              if (e.key === "Escape") { setTitle(""); setAdding(false); }
-            }}
-            placeholder="Название, Enter — добавить"
-            className="w-full resize-none rounded-xl border border-line bg-srf2 p-2.5 text-sm outline-none focus:border-accent/60" />
-        ) : (
-          <AddCardButton onClick={() => setAdding(true)} />
-        )}
       </div>
     </section>
   );

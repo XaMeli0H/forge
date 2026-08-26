@@ -105,12 +105,3 @@ export function CardGhost({ card }: { card: CardBriefT }) {
     </div>
   );
 }
-
-export function AddCardButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button onClick={onClick}
-      className="flex min-h-11 w-full items-center gap-1.5 rounded-xl border border-dashed border-line px-2.5 text-sm text-dim hover:text-ink">
-      <AppIcon name="plus" className="size-4" /> Карточка
-    </button>
-  );
-}
