@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
 import { api, type BoardFullT } from "../../api/client";
 import { AppIcon } from "../../components/AppIcon";
+import AddDialog from "../../components/board/AddDialog";
 import BoardMenu from "../../components/board/BoardMenu";
 import BoardPicker from "../../components/board/BoardPicker";
+import GoalWizard from "../../components/goal/GoalWizard";
 import { writeLastBoard } from "../../lib/lastBoard";
 import { BOARD_VIEWS, boardPath } from "../../lib/nav";
 
@@ -23,6 +25,9 @@ export default function GoalsSection() {
   const boardId = match?.params.boardId;
   const [picker, setPicker] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [newGoal, setNewGoal] = useState(false);
+  const qc = useQueryClient();
 
   const board = useQuery({
     queryKey: ["board", boardId],
@@ -36,6 +41,9 @@ export default function GoalsSection() {
   }, [boardId]);
 
   const title = boardId ? (board.data?.name ?? "…") : headerTitle(pathname);
+  // Задача из шапки падает в первую колонку доски: это её вход, и на всех
+  // трёх видах он один и тот же — на «Списке» и «Календаре» колонок не видно.
+  const firstColumn = board.data?.columns[0];
 
   return (
     <div className="flex min-h-dvh flex-col p-4 md:p-6">
@@ -46,10 +54,16 @@ export default function GoalsSection() {
           <span className="shrink-0 text-xs text-dim">▾</span>
         </button>
         {boardId && board.data && (
-          <button onClick={() => setMenu(true)} aria-label="Меню доски"
-            className="ml-auto flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-dim">
-            <AppIcon name="more" className="size-4" />
-          </button>
+          <>
+            <button onClick={() => setAdding(true)} aria-label="Добавить"
+              className="ml-auto flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-dim text-accent">
+              <AppIcon name="plus" className="size-4" />
+            </button>
+            <button onClick={() => setMenu(true)} aria-label="Меню доски"
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-dim">
+              <AppIcon name="more" className="size-4" />
+            </button>
+          </>
         )}
       </div>
 
@@ -71,6 +85,21 @@ export default function GoalsSection() {
 
       {picker && <BoardPicker currentId={boardId} onClose={() => setPicker(false)} />}
       {menu && board.data && <BoardMenu board={board.data} onClose={() => setMenu(false)} />}
+      {adding && boardId && (
+        <AddDialog boardId={boardId} columnId={firstColumn?.id} columnName={firstColumn?.name}
+          onGoal={() => { setAdding(false); setNewGoal(true); }}
+          onClose={() => setAdding(false)} />
+      )}
+      {newGoal && (
+        <GoalWizard columnId={firstColumn?.id}
+          onGoal={() => qc.invalidateQueries({ queryKey: ["board", boardId] })}
+          onClose={() => {
+            setNewGoal(false);
+            qc.invalidateQueries({ queryKey: ["board", boardId] });
+            qc.invalidateQueries({ queryKey: ["cards"] });
+            qc.invalidateQueries({ queryKey: ["goals"] });
+          }} />
+      )}
     </div>
   );
 }

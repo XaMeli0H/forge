@@ -11,7 +11,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
 import { api, type BoardFullT, type CardBriefT, type ColumnT } from "../../api/client";
 import CardModal from "../../components/board/CardModal";
-import GoalWizard from "../../components/goal/GoalWizard";
 import Column, { ColumnGhost } from "../../components/board/Column";
 import ColumnMenu from "../../components/board/ColumnMenu";
 import { CardGhost } from "../../components/board/CardTile";
@@ -33,7 +32,6 @@ export default function BoardView() {
   const [params, setParams] = useSearchParams();
   const [openCard, setOpenCard] = useState<string | null>(params.get("card"));
   const [menuColumn, setMenuColumn] = useState<ColumnT | null>(null);
-  const [newGoal, setNewGoal] = useState(false);
   const [dragging, setDragging] = useState<Dragging>(null);
   const [err, setErr] = useState("");
 
@@ -142,15 +140,9 @@ export default function BoardView() {
 
   return (
     <div className="flex min-h-0 flex-col">
-      <div className="mb-2 flex items-center gap-2">
-        {/* Цель заводится здесь же, где живут карточки: она и есть карточка,
-            просто с проработкой внутри. */}
-        <button onClick={() => setNewGoal(true)}
-          className="rounded-lg bg-accent-dim px-3 py-1.5 text-sm font-semibold text-accent">
-          + Цель
-        </button>
-        {err && <span className="text-sm text-neg">{err}</span>}
-      </div>
+      {/* Цель и задача заводятся кнопкой в шапке раздела (AddDialog): она одна
+          на все три вида, а здесь остаётся только место под ошибку переноса. */}
+      {err && <div className="mb-2 text-sm text-neg">{err}</div>}
       <DndContext sensors={sensors} collisionDetection={closestCorners}
         onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
         <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 md:mx-0 md:snap-none md:px-0">
@@ -185,15 +177,6 @@ export default function BoardView() {
       )}
       {menuColumn && (
         <ColumnMenu column={menuColumn} boardId={boardId} onClose={() => setMenuColumn(null)} />
-      )}
-      {newGoal && (
-        <GoalWizard columnId={columns[0]?.id}
-          onGoal={() => qc.invalidateQueries({ queryKey: key })}
-          onClose={() => {
-            setNewGoal(false);
-            qc.invalidateQueries({ queryKey: key });
-            qc.invalidateQueries({ queryKey: ["goals"] });
-          }} />
       )}
     </div>
   );
