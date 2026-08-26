@@ -9,6 +9,9 @@ import { columnDroppableId } from "../../lib/boardDrop";
 
 // Колонка на 390px занимает 85vw со snap-остановкой: так на телефоне видно
 // край следующей колонки — иначе непонятно, что доска вообще прокручивается.
+// На десктопе колонки делят ширину поровну, но не уже 288px: три колонки
+// занимают экран целиком, а когда их станет много — упрутся в минимум, и
+// доска поедет горизонтально, как и раньше.
 
 export default function Column({ column, onOpenCard, onAddCard, onMenu }: {
   column: ColumnT;
@@ -34,7 +37,7 @@ export default function Column({ column, onOpenCard, onAddCard, onMenu }: {
   return (
     <section ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`flex w-[85vw] shrink-0 snap-start flex-col rounded-2xl border border-line bg-srf/60 md:w-72 ${
+      className={`flex w-[85vw] shrink-0 snap-start flex-col rounded-2xl border border-line bg-srf/60 md:w-auto md:min-w-72 md:shrink md:grow md:basis-0 ${
         isDragging ? "opacity-40" : ""}`}>
       <header className="sticky top-0 z-10 flex items-center gap-2 rounded-t-2xl bg-srf-over/95 px-3 py-2 backdrop-blur">
         {column.color && (
