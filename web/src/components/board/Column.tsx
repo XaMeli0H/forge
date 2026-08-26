@@ -1,7 +1,7 @@
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { ColumnT } from "../../api/client";
+import type { CardBriefT, ColumnT } from "../../api/client";
 import { AppIcon } from "../AppIcon";
 import CardTile from "./CardTile";
 import { columnDroppableId } from "../../lib/boardDrop";
@@ -11,6 +11,19 @@ import { columnDroppableId } from "../../lib/boardDrop";
 // На десктопе колонки делят ширину поровну, но не уже 288px: три колонки
 // занимают экран целиком, а когда их станет много — упрутся в минимум, и
 // доска поедет горизонтально, как и раньше.
+
+/** Цели, чьи карточки лежат в этой же колонке: только их задачи имеет смысл
+ *  отбивать отступом — задача, чья цель в соседней колонке, стоит сама по
+ *  себе, и сдвиг вправо обещал бы группу, которой на экране нет. */
+function goalsInColumn(column: ColumnT): Set<string> {
+  const ids = new Set<string>();
+  for (const card of column.cards) if (card.own_goal_id) ids.add(card.own_goal_id);
+  return ids;
+}
+
+function isUnderItsGoal(card: CardBriefT, goalsHere: Set<string>): boolean {
+  return !!card.goal_id && goalsHere.has(card.goal_id);
+}
 
 export default function Column({ column, onOpenCard, onMenu }: {
   column: ColumnT;
@@ -22,6 +35,7 @@ export default function Column({ column, onOpenCard, onMenu }: {
   // Тело колонки — самостоятельная цель: без этого в пустую колонку
   // невозможно перетащить карточку, потому что ронять не на что.
   const { setNodeRef: setDropRef } = useDroppable({ id: columnDroppableId(column.id) });
+  const goalsHere = goalsInColumn(column);
 
   return (
     <section ref={setNodeRef}
@@ -48,7 +62,8 @@ export default function Column({ column, onOpenCard, onMenu }: {
       <div ref={setDropRef} className="flex min-h-24 flex-1 flex-col gap-2 p-2">
         <SortableContext items={column.cards.map((c) => c.id)} strategy={verticalListSortingStrategy}>
           {column.cards.map((card) => (
-            <CardTile key={card.id} card={card} onOpen={() => onOpenCard(card.id)} />
+            <CardTile key={card.id} card={card} nested={isUnderItsGoal(card, goalsHere)}
+              onOpen={() => onOpenCard(card.id)} />
           ))}
         </SortableContext>
       </div>

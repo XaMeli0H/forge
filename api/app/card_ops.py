@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import card_events, daytime, storage
+from app.board_group import group_under_goals
 from app.board_order import move_across, move_within
 from app.models import (
     Board, BoardColumn, Card, CardAttachment, CardChecklist, CardLabel, ChecklistItem,
@@ -38,6 +39,22 @@ async def _renumber(s: AsyncSession, order: list[uuid.UUID]) -> None:
     cards = {c.id: c for c in await s.scalars(select(Card).where(Card.id.in_(order)))} if order else {}
     for i, cid in enumerate(order):
         cards[cid].sort_order = i
+
+
+async def regroup_column(s: AsyncSession, column_id: uuid.UUID) -> None:
+    """Поставить задачи цели сразу под её карточкой (см. app/board_group.py).
+
+    Вызывается после каждой правки состава колонки: порядок хранения и порядок
+    показа должны совпадать, иначе индекс из перетаскивания укажет не на ту
+    карточку.
+    """
+    order = await column_card_ids(s, column_id)
+    if not order:
+        return
+    cards = list(await s.scalars(select(Card).where(Card.id.in_(order))))
+    serves = {c.id: c.goal_id for c in cards if c.goal_id}
+    goals = list(await s.scalars(select(Goal).where(Goal.card_id.in_(order))))
+    await _renumber(s, group_under_goals(order, serves, {g.id: g.card_id for g in goals}))
 
 
 async def next_sort_order(s: AsyncSession, *, column_id: uuid.UUID) -> int:
@@ -134,6 +151,7 @@ async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
     src = await s.get(BoardColumn, card.column_id)
     if src.id == to_column.id:
         await _renumber(s, move_within(await column_card_ids(s, src.id), card.id, to_index))
+        await regroup_column(s, src.id)
         affected = [src]
     else:
         src_ids, dst_ids = move_across(
@@ -142,6 +160,8 @@ async def move_card(s: AsyncSession, card: Card, to_column: BoardColumn,
         card.column_id = to_column.id
         await _renumber(s, src_ids)
         await _renumber(s, dst_ids)
+        await regroup_column(s, src.id)
+        await regroup_column(s, to_column.id)
         affected = [src, to_column]
         # Перестановку внутри колонки не пишем: журнал забился бы шумом от
         # каждого подтягивания карточки вверх.
@@ -247,6 +267,8 @@ async def card_from_item(s: AsyncSession, item: ChecklistItem, parent: Card) -> 
     await s.flush()
     item.generated_card_id = card.id
     await card_events.log(s, card.id, card_events.CREATED, column=target.name)
+    # Задача рождается в конце колонки, а место ей — под своей целью.
+    await regroup_column(s, target.id)
     await s.commit()
     await s.refresh(card)
     return card

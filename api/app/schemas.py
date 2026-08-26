@@ -463,10 +463,13 @@ class CardBriefOut(BaseModel):
     checklist_total: int
     comment_count: int
     attachment_count: int
-    # Цель, которой служит карточка, и признак «сама цель».
+    # goal_id — какой цели карточка служит, own_goal_id — какой целью она
+    # является. Доске нужны оба: по паре видно, что задача стоит под своей
+    # целью в этой же колонке, и её можно отбить отступом.
     goal_id: uuid.UUID | None
     goal_title: str | None
     is_goal: bool
+    own_goal_id: uuid.UUID | None
     effectiveness_pct: int | None
 
 

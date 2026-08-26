@@ -13,7 +13,7 @@ const PRIORITY_BAR: Record<string, string> = {
   high: "bg-neg",
 };
 
-export function CardBody({ card }: { card: CardBriefT }) {
+export function CardBody({ card, nested = false }: { card: CardBriefT; nested?: boolean }) {
   const overdue = isOverdue(card.due_date, card.done);
   const bar = PRIORITY_BAR[card.priority];
   const badges = (
@@ -65,8 +65,10 @@ export function CardBody({ card }: { card: CardBriefT }) {
           {card.title}
         </div>
         {/* У задачи видно, ради чего она: связь есть в данных, но без имени
-            цели на доске её не разглядеть. */}
-        {!card.is_goal && card.goal_title && (
+            цели на доске её не разглядеть. Под самой целью строка не нужна —
+            цель стоит прямо над задачей, и повторять её имя значит писать
+            одно и то же дважды подряд. */}
+        {!card.is_goal && !nested && card.goal_title && (
           <div className="mt-0.5 truncate text-[11px] text-dim">→ {card.goal_title}</div>
         )}
         {hasBadges && <div className="mt-1 flex flex-wrap gap-2 text-xs">{badges}</div>}
@@ -75,7 +77,10 @@ export function CardBody({ card }: { card: CardBriefT }) {
   );
 }
 
-export default function CardTile({ card, onOpen }: { card: CardBriefT; onOpen: () => void }) {
+export default function CardTile({ card, nested = false, onOpen }: {
+  /** Задача стоит под своей целью в этой же колонке — отбиваем отступом. */
+  card: CardBriefT; nested?: boolean; onOpen: () => void;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: card.id, data: { type: "card", columnId: card.column_id } });
 
@@ -85,13 +90,15 @@ export default function CardTile({ card, onOpen }: { card: CardBriefT; onOpen: (
       // Оригинал прячем, пока карточка «в руке»: сама она едет в DragOverlay,
       // иначе на экране было бы две одинаковые карточки.
       className={`rounded-xl border bg-srf p-2.5 ${
-        card.is_goal ? "border-accent/50" : "border-line"} ${isDragging ? "opacity-0" : ""}`}>
+        card.is_goal ? "border-accent/50" : "border-line"} ${
+        nested ? "ml-4 border-l-2 border-l-accent/40" : ""} ${
+        isDragging ? "opacity-0" : ""}`}>
       {/* Атрибуты перетаскивания висят на самой кнопке, а не на обёртке:
           dnd-kit ставит role="button", и на <div> вокруг <button> это давало
           кнопку внутри кнопки — экранный диктор читает такое как один
           непонятный элемент, а часть браузеров теряет на нём тап. */}
       <button onClick={onOpen} className="w-full text-left" {...attributes} {...listeners}>
-        <CardBody card={card} />
+        <CardBody card={card} nested={nested} />
       </button>
     </div>
   );

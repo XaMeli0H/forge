@@ -64,8 +64,13 @@ async def _served_goal_titles(s: AsyncSession, cards: list[Card]) -> dict[uuid.U
     return {r[0]: r[1] for r in rows}
 
 
-async def _goal_cards(s: AsyncSession, card_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
-    """{карточка-цель: процент эффективности}. Пусто для обычных задач.
+async def _goal_cards(
+    s: AsyncSession, card_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, tuple[uuid.UUID, int]]:
+    """{карточка-цель: (сама цель, процент эффективности)}. Пусто для задач.
+
+    Цель отдаётся вместе с процентом, потому что доске нужно и то и другое:
+    процент — на карточку, id цели — чтобы отбить её задачи отступом.
 
     Признак «это цель» — наличие строки goals с таким card_id, а не
     cards.goal_id: тот отвечает на обратный вопрос, какой цели карточка служит.
@@ -87,7 +92,10 @@ async def _goal_cards(s: AsyncSession, card_ids: list[uuid.UUID]) -> dict[uuid.U
             acknowledged.setdefault(row.goal_id, set()).add(row.key)
     total = len(goal_checklist.KEYS)
     return {
-        g.card_id: round(goal_checklist.progress(g, acknowledged.get(g.id, set())) * 100 / total)
+        g.card_id: (
+            g.id,
+            round(goal_checklist.progress(g, acknowledged.get(g.id, set())) * 100 / total),
+        )
         for g in goals
     }
 
@@ -136,7 +144,8 @@ async def column_outs(s: AsyncSession, columns: list[BoardColumn]) -> list[dict]
             "goal_id": c.goal_id,
             "goal_title": served.get(c.goal_id) if c.goal_id else None,
             "is_goal": c.id in goal_pct,
-            "effectiveness_pct": goal_pct.get(c.id),
+            "own_goal_id": goal_pct[c.id][0] if c.id in goal_pct else None,
+            "effectiveness_pct": goal_pct[c.id][1] if c.id in goal_pct else None,
         })
 
     out = []
@@ -231,7 +240,8 @@ async def search_cards(
             "checklist_done": cl_done, "checklist_total": cl_total,
             "goal_id": card.goal_id,
             "is_goal": card.id in goal_pct,
-            "effectiveness_pct": goal_pct.get(card.id),
+            "own_goal_id": goal_pct[card.id][0] if card.id in goal_pct else None,
+            "effectiveness_pct": goal_pct[card.id][1] if card.id in goal_pct else None,
             "comment_count": comments.get(card.id, 0),
             "attachment_count": attachments.get(card.id, 0),
             "board_id": b_id, "board_name": b_name,

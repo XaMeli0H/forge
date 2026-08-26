@@ -106,9 +106,10 @@ export type CardBriefT = {
   done: boolean; sort_order: number; repeats: boolean; labels: LabelT[];
   checklist_done: number; checklist_total: number;
   comment_count: number; attachment_count: number;
-  // Какой цели карточка служит, является ли она целью сама и её эффективность.
+  // Какой цели карточка служит (goal_id), какой целью является сама
+  // (own_goal_id) и её эффективность.
   goal_id: string | null; goal_title: string | null;
-  is_goal: boolean; effectiveness_pct: number | null;
+  is_goal: boolean; own_goal_id: string | null; effectiveness_pct: number | null;
 };
 export type ColumnT = {
   id: string; board_id: string; name: string; color: string; sort_order: number;
