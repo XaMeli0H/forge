@@ -1,8 +1,10 @@
 import type { CategoryT, Tx } from "../api/client";
 import { formatMinor } from "../lib/money";
 
-export default function TransactionRow({ tx, cats, onClick }: {
-  tx: Tx; cats: Map<string, CategoryT>; onClick: () => void;
+/** `subtitle` перебивает подпись под названием: внутри своей же категории
+ * повторять её имя незачем, там полезнее дата. */
+export default function TransactionRow({ tx, cats, onClick, subtitle }: {
+  tx: Tx; cats: Map<string, CategoryT>; onClick: () => void; subtitle?: string;
 }) {
   const cat = tx.category_id ? cats.get(tx.category_id) : undefined;
   const muted = tx.kind !== "regular";
@@ -15,7 +17,7 @@ export default function TransactionRow({ tx, cats, onClick }: {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{tx.merchant || cat?.name || "Без названия"}</span>
-        <span className="block text-xs text-dim">{cat?.name ?? "Без категории"}</span>
+        <span className="block text-xs text-dim">{subtitle ?? cat?.name ?? "Без категории"}</span>
       </span>
       <span className="text-right">
         <span className={`block text-sm font-semibold ${tx.amount_minor < 0 ? "text-neg" : "text-accent"}`}>

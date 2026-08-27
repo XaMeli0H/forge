@@ -1,9 +1,14 @@
 """канбан-доски: доски, колонки, карточки, метки
 
-Revision ID: 0011
-Revises: 0010
+Revision ID: 0017
+Revises: 0011
 Create Date: 2026-08-23 04:01:47.863296
 
+Номер 0017, а не 0011, хотя написана она была раньше: параллельно в main
+уехала своя 0011 (category.kind), и в слитой ветке оказалось две ревизии с
+одним идентификатором — alembic на такое падает. Перенумеровали доски, а не
+категории: боевая база уже записала себе `0011` от категорий, и переименование
+той ревизии сделало бы её версию неизвестной.
 """
 from typing import Sequence, Union
 
@@ -12,8 +17,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = '0011'
-down_revision: Union[str, Sequence[str], None] = '0010'
+revision: str = '0017'
+down_revision: Union[str, Sequence[str], None] = '0011'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

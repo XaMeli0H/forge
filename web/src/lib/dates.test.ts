@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { groupByDay } from "./dates";
+import { dayLabel, groupByDay } from "./dates";
 
 describe("groupByDay", () => {
   it("группирует и подписывает Сегодня/Вчера", () => {
@@ -12,5 +12,15 @@ describe("groupByDay", () => {
     ]);
     expect(g.map(x => x.label)).toEqual(["Сегодня", "Вчера", "20 июля"]);
     expect(g[0].items).toHaveLength(2);
+  });
+});
+
+describe("dayLabel", () => {
+  it("даёт день и месяц по-русски", () => {
+    expect(dayLabel("2026-08-14T12:00:00Z")).toBe("14 августа");
+  });
+
+  it("сегодняшний день называет словом", () => {
+    expect(dayLabel(new Date().toISOString())).toBe("Сегодня");
   });
 });

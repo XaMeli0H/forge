@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { NO_CATEGORY, rankCategories, type CategoryStatItem } from "./categoryStats";
+import type { Tx } from "../api/client";
+import { NO_CATEGORY, rankCategories, txsForCategory, type CategoryStatItem } from "./categoryStats";
 
 const item = (over: Partial<CategoryStatItem> = {}): CategoryStatItem => ({
   category_id: "c1", name: "Продукты", icon: "🛒",
@@ -77,5 +78,66 @@ describe("rankCategories", () => {
     const { rows, total_minor } = rankCategories([]);
     expect(rows).toEqual([]);
     expect(total_minor).toBe(0);
+  });
+});
+
+const tx = (over: Partial<Tx> = {}): Tx => ({
+  id: "t1", account_id: "a1", amount_minor: -2000, currency: "EUR",
+  amount_base_minor: -2000, occurred_at: "2026-08-10T12:00:00Z", merchant: "Rewe", note: "",
+  category_id: "c1", source: "manual", status: "posted", kind: "regular", debt_id: null,
+  offsets_transaction_id: null, role: null, ...over,
+});
+
+describe("txsForCategory", () => {
+  it("оставляет только операции своей категории", () => {
+    const mine = tx({ id: "mine" });
+    const other = tx({ id: "other", category_id: "c2" });
+    expect(txsForCategory([mine, other], "c1").map(t => t.id)).toEqual(["mine"]);
+  });
+
+  it("ключ «none» собирает операции без категории", () => {
+    const none = tx({ id: "none", category_id: null });
+    expect(txsForCategory([none, tx()], "none").map(t => t.id)).toEqual(["none"]);
+  });
+
+  it("переводы и долговые проводки тратами не считаются", () => {
+    const rows = txsForCategory([
+      tx({ id: "transfer", kind: "transfer" }),
+      tx({ id: "debt", kind: "debt" }),
+      tx({ id: "spend" }),
+    ], "c1");
+    expect(rows.map(t => t.id)).toEqual(["spend"]);
+  });
+
+  it("доход в расходной категории в разрез не попадает", () => {
+    // spent_expr берёт regular только с минусом — иначе строки не сойдутся с шапкой.
+    const rows = txsForCategory([tx({ id: "income", amount_base_minor: 5000 }), tx({ id: "spend" })], "c1");
+    expect(rows.map(t => t.id)).toEqual(["spend"]);
+  });
+
+  it("компенсация попадает, даже будучи положительной", () => {
+    const rows = txsForCategory([tx({ id: "comp", kind: "compensation", amount_base_minor: 1500 })], "c1");
+    expect(rows.map(t => t.id)).toEqual(["comp"]);
+  });
+
+  it("крупные траты сверху, компенсации в самом низу", () => {
+    const rows = txsForCategory([
+      tx({ id: "small", amount_base_minor: -1000 }),
+      tx({ id: "comp", kind: "compensation", amount_base_minor: 500 }),
+      tx({ id: "big", amount_base_minor: -9000 }),
+    ], "c1");
+    expect(rows.map(t => t.id)).toEqual(["big", "small", "comp"]);
+  });
+
+  it("сумма строк сходится с числом в шапке карточки", () => {
+    const txs = [
+      tx({ id: "a", amount_base_minor: -7000 }),
+      tx({ id: "b", amount_base_minor: -3000 }),
+      tx({ id: "comp", kind: "compensation", amount_base_minor: 2000 }),
+      tx({ id: "transfer", kind: "transfer", amount_base_minor: -50000 }),
+    ];
+    const { rows } = rankCategories([item({ spent_base_minor: -8000 })]);
+    const sum = txsForCategory(txs, "c1").reduce((s, t) => s + (0 - t.amount_base_minor), 0);
+    expect(sum).toBe(rows[0].spend_minor);
   });
 });

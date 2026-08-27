@@ -14,7 +14,7 @@ from alembic import op
 from app.inbox_migration import migrate_tasks_to_inbox
 
 revision: str = '0012'
-down_revision: Union[str, Sequence[str], None] = '0011'
+down_revision: Union[str, Sequence[str], None] = '0017'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

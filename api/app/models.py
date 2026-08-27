@@ -36,6 +36,9 @@ class Category(Base):
     icon: Mapped[str] = mapped_column(Text, default="")
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
     c24_names: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    # expense | income | transfer — какой список категорий показать в форме
+    # операции. transfer служебный: руками его не выбирают, он для переводов.
+    kind: Mapped[str] = mapped_column(Text, default="expense", server_default="expense")
 
 
 class Debt(Base):
