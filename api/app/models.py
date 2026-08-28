@@ -174,6 +174,9 @@ class Goal(Base):
     # это второй набор краевых случаев с 31-м числом в феврале.
     review_rule: Mapped[str | None] = mapped_column(Text, nullable=True)
     review_next_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Предел повторов — как repeat_until у карточки. Пусто = сверяться, пока
+    # цель жива.
+    review_until: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     # Карточка, которой эта цель ЯВЛЯЕТСЯ. Не путать с Card.goal_id — тот
     # отвечает на обратный вопрос, какой цели карточка служит. У самой

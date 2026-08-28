@@ -63,8 +63,9 @@ function AutoField({ def, goal, onGoal, onError }: {
       );
     case "review_rule":
       return (
-        <RepeatPicker rule={goal.review_rule} until=""
-          onChange={(rule) => patch.mutate({ review_rule: rule })} />
+        <RepeatPicker rule={goal.review_rule} until={goal.review_until ?? ""}
+          onChange={(rule, until) =>
+            patch.mutate({ review_rule: rule, review_until: until || null })} />
       );
     default:
       return null;

@@ -245,6 +245,7 @@ class GoalPatch(BaseModel):
     start_date: date | None = None
     pinned: bool | None = None
     review_rule: str | None = None
+    review_until: date | None = None
 
 
 class GoalChecklistItemOut(BaseModel):
@@ -299,6 +300,7 @@ class GoalOut(BaseModel):
     pinned: bool
     review_rule: str | None
     review_next_on: date | None
+    review_until: date | None
     review_due: bool
     # Эффективность цели = качество её заполнения по 17 пунктам.
     card_id: uuid.UUID | None

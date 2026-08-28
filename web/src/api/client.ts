@@ -55,6 +55,7 @@ export type GoalT = {
   metric_id: string | null; metric_title: string | null;
   start_date: string | null; pinned: boolean;
   review_rule: string | null; review_next_on: string | null; review_due: boolean;
+  review_until: string | null;
   // Эффективность цели = качество её заполнения по 17 пунктам.
   card_id: string | null;
   effectiveness_done: number; effectiveness_total: number; effectiveness_pct: number;

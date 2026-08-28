@@ -22,7 +22,7 @@ _STATUSES = {"active", "done"}
 # Обнулять можно только эти поля; для остальных null в PATCH означает
 # «не трогать», иначе прилетел бы NOT NULL из БД.
 _NULLABLE = {"due_date", "pocket_id", "target_minor", "metric_id",
-             "start_date", "review_rule"}
+             "start_date", "review_rule", "review_until"}
 STALE_DAYS = 21
 _FILTER_LABELS = {
     "has_score": "здесь нельзя вести счёт",
@@ -171,6 +171,7 @@ def _checklist_out(g: Goal, rows: dict, today: date) -> dict:
         "pinned": g.pinned,
         "review_rule": g.review_rule,
         "review_next_on": g.review_next_on,
+        "review_until": g.review_until,
         "review_due": g.review_next_on is not None and g.review_next_on <= today,
         "effectiveness_done": done,
         "effectiveness_total": total,
@@ -288,7 +289,10 @@ async def patch_goal(goal_id: uuid.UUID, body: GoalPatch, s: AsyncSession = Depe
             "override_conscious", g.filter_override_conscious)
     for k, v in data.items():
         setattr(g, k, v)
-    if "review_rule" in data:
+    # И предел тоже: сняли «повторять до» — сверки обязаны вернуться, сдвинули
+    # его в прошлое — исчезнуть. Пересчитывать только по смене правила значит
+    # оставить дату от старого предела.
+    if "review_rule" in data or "review_until" in data:
         _reset_review_date(g)
     await s.commit()
     return await _one(s, g)
@@ -301,7 +305,15 @@ def _reset_review_date(g: Goal) -> None:
         g.review_next_on = None
         return
     today = daytime.today()
-    g.review_next_on = recurrence.next_due(g.review_rule, None, today)
+    g.review_next_on = _within_limit(g, recurrence.next_due(g.review_rule, None, today))
+
+
+def _within_limit(g: Goal, due: date | None) -> date | None:
+    """Дата сверки, если она укладывается в «повторять до». За пределом сверок
+    больше нет — как у повторов карточки (card_ops.next_repeat)."""
+    if due is not None and g.review_until is not None and due > g.review_until:
+        return None
+    return due
 
 
 @router.post("/{goal_id}/done", response_model=GoalOut)
@@ -396,7 +408,9 @@ async def do_review(goal_id: uuid.UUID, s: AsyncSession = Depends(get_session)) 
         # Правило испортили руками или через API — не роняем запрос, а честно
         # говорим, что повторить сверку нечем.
         raise HTTPException(400, "не удалось разобрать периодичность сверок")
-    g.review_next_on = nxt
+    # За пределом «повторять до» цикл закончился — это не ошибка, а норма:
+    # 400 здесь означал бы, что последнюю сверку нельзя закрыть.
+    g.review_next_on = _within_limit(g, nxt)
     g.last_progress_at = daytime.now()
     await s.commit()
     return await _one(s, g)
