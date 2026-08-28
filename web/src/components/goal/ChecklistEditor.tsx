@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, type GoalT } from "../../api/client";
+import { api, type GoalT, type PocketT } from "../../api/client";
 import { errText } from "../../lib/errText";
+import { formatMinor, parseAmountInput } from "../../lib/money";
 import MetricModal from "../MetricModal";
 import RepeatPicker from "../board/RepeatPicker";
 import type { ChecklistDef } from "../../lib/goalChecklist";
@@ -97,15 +98,20 @@ function MeasurableField({ goal, onGoal, onError }: {
 
   if (goal.metric_id) {
     return (
-      <div className="flex items-center gap-2 text-sm">
-        <span className="min-w-0 flex-1 truncate">
-          измеритель: {goal.metric_title ?? "метрика"}
-        </span>
-        <button onClick={() => detach.mutate()} disabled={detach.isPending}
-          className="shrink-0 rounded-lg border border-line px-2.5 py-1 text-xs text-dim">
-          отвязать
-        </button>
-      </div>
+      <>
+        <div className="flex items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1 truncate">
+            измеритель: {goal.metric_title ?? "метрика"}
+          </span>
+          <button onClick={() => detach.mutate()} disabled={detach.isPending}
+            className="shrink-0 rounded-lg border border-line px-2.5 py-1 text-xs text-dim">
+            отвязать
+          </button>
+        </div>
+        {/* Метрика и деньги не исключают друг друга: «накопить 3000 на камеру»
+            может идти рядом с метрикой нормы сбережений. */}
+        <MoneyTarget goal={goal} onGoal={onGoal} onError={onError} />
+      </>
     );
   }
 
@@ -115,8 +121,9 @@ function MeasurableField({ goal, onGoal, onError }: {
         {goal.target_minor !== null
           ? "Сумма цели задана — измеритель есть. Можно добавить и метрику."
           : "Без измерителя момент достижения нечем зафиксировать: задай сумму "
-            + "цели в настройках или заведи метрику."}
+            + "цели или заведи метрику."}
       </div>
+      <MoneyTarget goal={goal} onGoal={onGoal} onError={onError} />
       {/* Выбор уже заведённой метрики, а не только создание новой: метрику
           могли завести раньше из настроек, и тогда «Завести метрику» была бы
           тупиком — пришлось бы плодить вторую такую же. */}
@@ -140,6 +147,69 @@ function MeasurableField({ goal, onGoal, onError }: {
     </>
   );
 }
+
+/** Денежный измеритель: сколько накопить и на какой копилке.
+ *
+ *  Раньше это жило только в настройках цели, и пункт «Измеримая» отправлял
+ *  туда — проход по проработке разваливался ровно на самом частом случае
+ *  («нужна покупка, коплю сумму»). Привязанная копилка делает прогресс
+ *  автоматическим: накопленное — её живой баланс, а дошедшая до суммы цель
+ *  закрывается сама (api/app/goals_autoclose.py).
+ */
+function MoneyTarget({ goal, onGoal, onError }: {
+  goal: GoalT; onGoal: (g: GoalT) => void; onError: (e: Error) => void;
+}) {
+  const [amount, setAmount] = useState(
+    goal.target_minor !== null ? String(goal.target_minor / 100).replace(".", ",") : "");
+  const [pocketId, setPocketId] = useState(goal.pocket_id ?? "");
+  const pockets = useQuery({
+    queryKey: ["pockets"], queryFn: () => api.get<PocketT[]>("/pockets"),
+  });
+  const save = useMutation({
+    mutationFn: () => api.patch<GoalT>(`/goals/${goal.id}`, {
+      target_minor: amount.trim() ? parseAmountInput(amount) : null,
+      pocket_id: pocketId || null,
+    }),
+    onSuccess: onGoal, onError,
+  });
+
+  // «Не распределено» — служебная копилка очереди атрибуции, целью её не копят.
+  const options = (pockets.data ?? []).filter((p) => p.name !== "Не распределено");
+  const dirty = amount.trim() !== (goal.target_minor !== null
+    ? String(goal.target_minor / 100).replace(".", ",") : "")
+    || pocketId !== (goal.pocket_id ?? "");
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
+      <div className="text-xs font-medium text-dim">Накопить сумму</div>
+      <input className={FIELD} inputMode="decimal" value={amount}
+        placeholder="Сколько накопить, напр. 1500,00"
+        onChange={(e) => setAmount(e.target.value)} />
+      <select className={FIELD} value={pocketId}
+        onChange={(e) => setPocketId(e.target.value)}>
+        <option value="">— считать вручную, без копилки —</option>
+        {options.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+      <div className="text-xs text-dim">
+        {pocketId
+          ? "Накоплено считается по балансу копилки: заносишь операции в финансах — "
+            + "прогресс идёт сам, а на нужной сумме цель закроется."
+          : "Без копилки накопленное придётся вводить руками в настройках цели."}
+      </div>
+      {goal.pocket_id && goal.target_minor !== null && (
+        <div className="text-xs text-dim">
+          сейчас {formatMinor(goal.saved_minor, goal.currency)} из{" "}
+          {formatMinor(goal.target_minor, goal.currency)}
+        </div>
+      )}
+      <button onClick={() => save.mutate()} disabled={!dirty || save.isPending}
+        className="self-start rounded-lg bg-accent-dim px-3 py-2 text-sm font-semibold text-accent disabled:opacity-40">
+        Сохранить
+      </button>
+    </div>
+  );
+}
+
 
 /** Текстовое поле, которое сохраняется по уходу фокуса, а не на каждый символ:
  *  через Tailscale запрос на нажатие превратился бы в лаг набора. */

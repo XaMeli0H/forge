@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import daytime, goal_checklist, recurrence
+from app import daytime, goal_checklist, goals_autoclose, recurrence
 from app.db import get_session
 from app.goals_calc import days_left, progress, remaining
 from app.card_ops import DEFAULT_COLUMNS, next_sort_order
@@ -294,6 +294,10 @@ async def patch_goal(goal_id: uuid.UUID, body: GoalPatch, s: AsyncSession = Depe
     # оставить дату от старого предела.
     if "review_rule" in data or "review_until" in data:
         _reset_review_date(g)
+    # Сумму цели могли пересмотреть вниз до уже накопленного, а ручное
+    # накопленное — просто дописать: и то и другое достигает цели без единой
+    # операции по счёту.
+    await goals_autoclose.close_funded(s)
     await s.commit()
     return await _one(s, g)
 

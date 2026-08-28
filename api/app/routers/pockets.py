@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import calibrate
+from app import calibrate, goals_autoclose
 from app import pockets as svc
 from app.db import get_session
 from app.models import Account, Transaction
@@ -57,6 +57,7 @@ async def adjust(pocket_id: uuid.UUID, body: AdjustIn, s: AsyncSession = Depends
     if not p or p.kind != "pocket":
         raise HTTPException(404, "копилка не найдена")
     if await calibrate.apply(s, p, body.actual_balance_minor):
+        await goals_autoclose.close_funded(s)
         await s.commit()
     return {"id": str(p.id), "name": p.name,
             "balance_minor": body.actual_balance_minor, "target_minor": p.target_minor}

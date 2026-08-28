@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import c24_rules
+from app import goals_autoclose
 from app import cash as cash_svc
 from app import pockets as pocket_svc
 from app import tx_roles
@@ -341,5 +342,6 @@ async def commit(account_id: uuid.UUID, file: UploadFile,
                 continue
             tx.kind, tx.debt_id, tx.is_debt_issue = "debt", debt.id, True
 
+    await goals_autoclose.close_funded(s)
     await s.commit()
     return {"inserted": inserted, "skipped": len(all_values) - inserted}

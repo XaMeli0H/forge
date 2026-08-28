@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import debts_service as svc
+from app import goals_autoclose
 from app import fx
 from app.db import get_session
 from app.models import Account, Debt, Transaction
@@ -93,6 +94,7 @@ async def create_debt(body: DebtIn, s: AsyncSession = Depends(get_session)):
             occurred_at=datetime.combine(d.issued_at, time(12, 0), timezone.utc),
             merchant=d.counterparty, source="manual", kind="debt",
             debt_id=d.id, is_debt_issue=True))
+    await goals_autoclose.close_funded(s)
     await s.commit()
     return await _out_with_account(s, d, 0)
 

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import cash as cash_svc
-from app import debts_service, fx, tx_roles
+from app import debts_service, fx, goals_autoclose, tx_roles
 from app.db import get_session
 from app.models import Account, Debt, Transaction
 from app.pockets import UNATTRIBUTED
@@ -76,6 +76,7 @@ async def create_tx(body: TxIn, s: AsyncSession = Depends(get_session)) -> Trans
         source="manual",
     )
     s.add(tx)
+    await goals_autoclose.close_funded(s)
     await s.commit()
     await s.refresh(tx)
     return tx
@@ -115,6 +116,7 @@ async def patch_tx(
         tx.amount_base_minor = int(
             (Decimal(tx.amount_minor) / tx.fx_rate).quantize(Decimal(1), ROUND_HALF_UP)
         )
+    await goals_autoclose.close_funded(s)
     await s.commit()
     await s.refresh(tx)
     return tx
@@ -147,6 +149,7 @@ async def delete_tx(tx_id: uuid.UUID, s: AsyncSession = Depends(get_session)) ->
         debt = await s.get(Debt, debt_id)
         if debt and debt.status == "closed" and await debts_service.repaid(s, debt) < debt.amount_minor:
             debt.status = "open"
+    await goals_autoclose.close_funded(s)
     await s.commit()
 
 
@@ -164,6 +167,7 @@ async def attribute(
     if not pocket or pocket.kind != "pocket" or pocket.parent_account_id != source.parent_account_id:
         raise HTTPException(400, "целевая копилка должна принадлежать тому же счёту")
     tx.account_id = pocket.id
+    await goals_autoclose.close_funded(s)
     await s.commit()
     await s.refresh(tx)
     return tx
@@ -306,6 +310,7 @@ async def set_role(
         tx.matched_transaction_id = pair.id
         pair.matched_transaction_id = tx.id
 
+    await goals_autoclose.close_funded(s)
     await s.commit()
     await s.refresh(tx)
     return tx
@@ -323,6 +328,7 @@ async def unset_role(
                         has_pair=tx.matched_transaction_id is not None) is None:
         raise HTTPException(400, "у этой операции нет роли, которую можно снять")
     await _clear_role(s, tx)
+    await goals_autoclose.close_funded(s)
     await s.commit()
     await s.refresh(tx)
     return tx

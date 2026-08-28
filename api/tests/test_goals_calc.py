@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.goals_calc import days_left, progress, remaining
+from app.goals_calc import days_left, progress, reached, remaining
 
 
 def test_progress_basic() -> None:
@@ -35,3 +35,16 @@ def test_days_left() -> None:
     assert days_left(today, today) == 0
     assert days_left(date(2026, 8, 10), today) == -5   # просрочка — отрицательное
     assert days_left(None, today) is None
+
+
+def test_reached_needs_the_whole_sum() -> None:
+    assert reached(10000, 9999) is False
+    assert reached(10000, 10000) is True
+    assert reached(10000, 12000) is True
+
+
+def test_goal_without_a_money_target_is_never_reached() -> None:
+    """«Пробежать полумарафон» деньгами не закрывается — иначе цель без суммы
+    закрылась бы сама в момент заведения."""
+    assert reached(None, 500000) is False
+    assert reached(0, 0) is False

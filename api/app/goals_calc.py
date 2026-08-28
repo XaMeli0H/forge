@@ -13,6 +13,13 @@ def progress(target_minor: int | None, saved_minor: int) -> int | None:
     return max(0, min(100, round(saved_minor * 100 / target_minor)))
 
 
+def reached(target_minor: int | None, saved_minor: int) -> bool:
+    """Накоплено ли на цель. Без денежного таргета — нет: цель вроде
+    «полумарафон» деньгами не закрывается, и ноль здесь означает «суммы нет»,
+    а не «сумма уже собрана»."""
+    return bool(target_minor) and saved_minor >= target_minor
+
+
 def remaining(target_minor: int | None, saved_minor: int) -> int | None:
     """Сколько ещё копить. Перевыполненная цель даёт 0, а не минус."""
     if target_minor is None:
